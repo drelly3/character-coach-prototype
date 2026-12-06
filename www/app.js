@@ -216,7 +216,7 @@ function setHeader() {
   const el = document.getElementById("headerBadge"); if (!el) return;
   if (!S.onboarded) { el.textContent = "Pick your coach"; return; }
   const c = coach();
-  el.innerHTML = `<b>${c.name}</b> &nbsp;&middot;&nbsp; <span class="flame">&#128293;${streak()}</span>`;
+  el.innerHTML = `<b>${c.name}</b> &nbsp;&middot;&nbsp; <span class="flame"><svg class="fl" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4-3 6-3 10a3 3 0 0 0 6 0c0-1-.4-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-6 6-8 7-14z"/></svg> ${streak()}</span>`;
 }
 function setTabs(active) {
   setHeader();
@@ -323,7 +323,7 @@ function renderHome() {
       <div class="bubble">${line}</div>
     </div>
     <div class="card">
-      <div class="xp-row"><span><b>${S.xp} XP</b> &nbsp; <span class="streak-flame">&#128293; ${streak()}-day streak</span></span><span>${S.goal || ""}</span></div>
+      <div class="xp-row"><span><b>${S.xp} XP</b> &nbsp; <span class="streak-flame"><svg class="fl" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4-3 6-3 10a3 3 0 0 0 6 0c0-1-.4-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-6 6-8 7-14z"/></svg> ${streak()}-day streak</span></span><span>${S.goal || ""}</span></div>
       <div class="xp-bar"><i style="width:${Math.min(100, S.xp % 200 / 2)}%"></i></div>
     </div>
     <h2>Today</h2>
