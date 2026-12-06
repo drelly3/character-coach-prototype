@@ -50,7 +50,7 @@ const QUIZ = [
 
 const COACHES = {
   relentless: {
-    name: "Axel", archetype: "Relentless", c1: "#ff5d5d", c2: "#ff9a3d",
+    name: "Axel", archetype: "Relentless", c1: "#ff5d5d", c2: "#ff9a3d", img: "assets/coach-axel.png",
     tagline: "The rival who never lets you quit",
     why: "You push hardest when something pushes back. Axel is that wall - he keeps your fire aimed at one target.",
     intro: "So you're the one who wants to get stronger. Good. I don't do easy, and neither do you. Show up tomorrow and we'll see what you're made of.",
@@ -73,7 +73,7 @@ const COACHES = {
     down: "Listen. Everyone who got strong had a day exactly like this one. Feel it, then do one small rep anyway. I'll be here.",
   },
   prodigy: {
-    name: "Mira", archetype: "Prodigy", c1: "#4da3ff", c2: "#7c5cff",
+    name: "Mira", archetype: "Prodigy", c1: "#4da3ff", c2: "#7c5cff", img: "assets/coach-mira.png",
     tagline: "The strategist ten steps ahead",
     why: "You improve fastest when the plan is smart, not loud. Mira reads your patterns and keeps you efficient.",
     intro: "I ran the numbers on you. High ceiling, inconsistent inputs. That's fixable. Follow the plan and your curve gets steep, fast.",
@@ -96,7 +96,7 @@ const COACHES = {
     down: "Off days are part of every dataset I've ever seen. Shrink the task, not the goal: one rep, one page, one minute. Then log it.",
   },
   freespirit: {
-    name: "Puck", archetype: "Free Spirit", c1: "#3ddc97", c2: "#4da3ff",
+    name: "Puck", archetype: "Free Spirit", c1: "#3ddc97", c2: "#4da3ff", img: "assets/coach-puck.png",
     tagline: "The friend who makes it a game",
     why: "You stick with things when they stay fun. Puck turns your habits into a game you actually want to play.",
     intro: "Hey hey! So we're doing this! Rules are simple: we play every day, we keep score, and I get to be extremely smug when you win. Deal?",
@@ -143,7 +143,7 @@ function fresh() {
   return {
     onboarded: false, goal: null, habits: [], archetype: null,
     xp: 0, log: {}, /* "2026-12-05": {habitIndex: true} */
-    chat: [], unread: 0, missedNotedFor: null,
+    chat: [], unread: 0, missedNotedFor: null, textsOn: false,
   };
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -167,6 +167,23 @@ function pushCoachMsg(text) {
   S.chat.push({ who: "coach", text, t: Date.now() });
   S.unread++;
   save();
+  showBanner(text);
+}
+
+/* iOS-style banner + optional real notification (the "texts like srsly" feel). */
+function showBanner(text) {
+  if (location.hash === "#/chat") return;
+  const c = coach();
+  const b = document.getElementById("notif-banner");
+  b.innerHTML = `<div class="avatar sm"><img src="${c.img}" alt="${c.name}"></div>
+    <div><div class="nb-app">Character Coach - ${c.name}</div><div class="nb-text">${text}</div></div>`;
+  b.classList.remove("hidden");
+  b.onclick = () => { b.classList.add("hidden"); go("chat"); };
+  clearTimeout(showBanner._t);
+  showBanner._t = setTimeout(() => b.classList.add("hidden"), 4500);
+  if (S.textsOn && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification(`${c.name} - Character Coach`, { body: text, icon: c.img }); } catch (e) {}
+  }
 }
 
 /* On app open: if yesterday was incomplete, the coach notices once. */
@@ -192,7 +209,7 @@ function avatarHTML(c, size, silhouette) {
   if (silhouette) {
     return `<div class="avatar ${size} silhouette" style="width:${size === "md" ? 52 : 64}px;height:${size === "md" ? 52 : 64}px">?</div>`;
   }
-  return `<div class="avatar ${size}" style="background:linear-gradient(135deg,${c.c1},${c.c2})">${c.name[0]}<span class="ph">PLACEHOLDER</span></div>`;
+  return `<div class="avatar ${size}"><img src="${c.img}" alt="${c.name}"><span class="ph">PLACEHOLDER</span></div>`;
 }
 function go(route) { location.hash = "#/" + route; }
 function setTabs(active) {
@@ -316,7 +333,15 @@ function renderHome() {
           <div class="dots">${(S.log[w.ds] ? S.habits.map((h, i) => S.log[w.ds][i] ? `<i style="background:${TAGS[h.tag].color}"></i>` : "") : []).join("")}</div>
         </div>`).join("")}</div>
     </div>
-    <button class="btn ghost" id="widgetbtn">Preview home-screen widget</button>`;
+    <button class="btn ghost" id="widgetbtn">Preview home-screen widget</button>
+    <div class="card">
+      <div class="set-row">
+        <div class="txt">Text me like srsly
+          <small>Coach check-ins pop up like texts. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. Timed sends need the native app; this shows the feel.</small>
+        </div>
+        <button class="toggle ${S.textsOn ? "on" : ""}" id="texttoggle" aria-label="toggle texts"><i></i></button>
+      </div>
+    </div>`;
   document.querySelectorAll(".habit").forEach((el) => (el.onclick = () => {
     const i = +el.dataset.i;
     S.log[ds] = S.log[ds] || {};
@@ -329,6 +354,15 @@ function renderHome() {
     renderHome();
   }));
   document.getElementById("widgetbtn").onclick = () => go("widget");
+  document.getElementById("texttoggle").onclick = async () => {
+    if (!S.textsOn && "Notification" in window && Notification.permission === "default") {
+      try { await Notification.requestPermission(); } catch (e) {}
+    }
+    S.textsOn = !S.textsOn;
+    save();
+    if (S.textsOn) setTimeout(() => pushCoachMsg(pick(coach().daily)), 800);
+    renderHome();
+  };
 }
 function weekDates() {
   const out = []; const d = new Date();
@@ -353,7 +387,9 @@ function renderChat() {
       <div><b>${c.name}</b><div class="sub" style="margin:0;font-size:12px">Texts like a friend. Reacts to your check-ins.</div></div>
     </div>
     <div class="thread" id="thread">
-      ${S.chat.map((m) => `<div class="msg ${m.who === "me" ? "me" : "coach"}">${m.text}<span class="t">${new Date(m.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div>`).join("")}
+      ${S.chat.map((m) => m.who === "me"
+        ? `<div class="msg me">${m.text}<span class="t">${new Date(m.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div>`
+        : `<div class="msg-row"><div class="avatar sm" style="width:28px;height:28px"><img src="${coach().img}" alt=""></div><div class="msg coach">${m.text}<span class="t">${new Date(m.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div></div>`).join("")}
     </div>
     <div id="typing"></div>`;
   const composer = document.createElement("div");
