@@ -47,11 +47,14 @@ h2 { font-size: 18px; margin-bottom: 10px; }
 .step-dots i { width: 22px; height: 4px; border-radius: 2px; background: var(--card2); }
 .step-dots i.on { background: var(--accent); }
 
-/* ---------- avatars (placeholder art) ---------- */
+/* ---------- avatars (original placeholder art, swappable in app.js COACHES) ---------- */
 .avatar {
-  border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  font-weight: 800; color: #fff; flex-shrink: 0; position: relative;
+  border-radius: 50%; flex-shrink: 0; position: relative;
+  background-size: cover; background-position: center top;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; color: #fff; overflow: visible;
 }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: center 28%; display: block; }
 .avatar.lg { width: 150px; height: 150px; font-size: 60px; }
 .avatar.md { width: 52px; height: 52px; font-size: 21px; }
 .avatar.sm { width: 40px; height: 40px; font-size: 16px; }
@@ -103,6 +106,8 @@ h2 { font-size: 18px; margin-bottom: 10px; }
 
 /* ---------- chat ---------- */
 .thread { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+.msg-row { display: flex; gap: 8px; align-items: flex-end; }
+.msg-row .avatar { margin-bottom: 2px; }
 .msg { max-width: 78%; padding: 10px 14px; border-radius: 18px; font-size: 14.5px; line-height: 1.4; }
 .msg.coach { align-self: flex-start; background: var(--card2); border-bottom-left-radius: 4px; }
 .msg.me { align-self: flex-end; background: var(--accent); border-bottom-right-radius: 4px; }
@@ -137,6 +142,15 @@ h2 { font-size: 18px; margin-bottom: 10px; }
 .widget-mock .w-name { font-size: 10px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 2px; }
 .note { font-size: 12px; color: var(--muted); text-align: center; margin-top: 14px; line-height: 1.5; }
 
+/* ---------- settings row ---------- */
+.set-row { display: flex; align-items: center; gap: 12px; }
+.set-row .txt { flex: 1; font-size: 14px; }
+.set-row .txt small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; line-height: 1.4; }
+.toggle { width: 48px; height: 28px; border-radius: 14px; background: var(--card2); border: none; position: relative; cursor: pointer; flex-shrink: 0; }
+.toggle i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.toggle.on { background: var(--study); }
+.toggle.on i { left: 23px; }
+
 /* ---------- tab bar ---------- */
 #tabbar {
   display: flex; background: #0e1424; border-top: 1px solid #1e2740;
@@ -153,6 +167,19 @@ h2 { font-size: 18px; margin-bottom: 10px; }
   background: var(--gym); color: #fff; border-radius: 8px; font-size: 10px; font-weight: 800;
   display: flex; align-items: center; justify-content: center; padding: 0 4px;
 }
+/* ---------- iOS-style notification banner ---------- */
+#notif-banner {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+  width: min(370px, 92vw); z-index: 99;
+  background: rgba(30, 36, 56, 0.92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-radius: 20px; padding: 10px 12px; box-shadow: 0 8px 30px #000a;
+  display: flex; gap: 10px; align-items: center; cursor: pointer;
+  animation: drop 0.35s ease;
+}
+@keyframes drop { from { transform: translate(-50%, -80px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+#notif-banner .nb-app { font-size: 10px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+#notif-banner .nb-text { font-size: 13.5px; line-height: 1.35; }
+
 .toast {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
   background: #000d; padding: 10px 18px; border-radius: 999px; font-size: 13px; z-index: 9;
