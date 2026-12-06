@@ -236,3 +236,7 @@ header.top .word { font-family:var(--font-display); font-weight:700; font-size:1
 #notif-banner { background:rgba(29,38,56,.95); border:1px solid var(--border); border-radius:10px; }
 #notif-banner .nb-app { color:var(--accent); font-weight:700; }
 .toast { border:1px solid var(--border); background:var(--card); }
+
+.fl{vertical-align:-2px;margin-right:2px}
+.rcard{overflow:hidden;padding-bottom:16px}
+.rcard .avatar .ph{font-size:7px;padding:2px 5px;bottom:-2px;max-width:92%}
