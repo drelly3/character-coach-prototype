@@ -1,4 +1,4 @@
-/* Character Coach - interactive prototype (no backend, no checkout).
+/* Arc Tracker - interactive prototype (no backend, no checkout).
    All state lives in localStorage. Placeholder original characters only. */
 "use strict";
 
@@ -170,19 +170,19 @@ function pushCoachMsg(text) {
   showBanner(text);
 }
 
-/* iOS-style banner + optional real notification (the "texts like srsly" feel). */
+/* iOS-style banner + optional real notification (text-message feel). */
 function showBanner(text) {
   if (location.hash === "#/chat") return;
   const c = coach();
   const b = document.getElementById("notif-banner");
   b.innerHTML = `<div class="avatar sm"><img src="${c.img}" alt="${c.name}"></div>
-    <div><div class="nb-app">Character Coach - ${c.name}</div><div class="nb-text">${text}</div></div>`;
+    <div><div class="nb-app">Arc Tracker - ${c.name}</div><div class="nb-text">${text}</div></div>`;
   b.classList.remove("hidden");
   b.onclick = () => { b.classList.add("hidden"); go("chat"); };
   clearTimeout(showBanner._t);
   showBanner._t = setTimeout(() => b.classList.add("hidden"), 4500);
   if (S.textsOn && "Notification" in window && Notification.permission === "granted") {
-    try { new Notification(`${c.name} - Character Coach`, { body: text, icon: c.img }); } catch (e) {}
+    try { new Notification(`${c.name}`, { body: text, icon: c.img }); } catch (e) {}
   }
 }
 
@@ -212,7 +212,14 @@ function avatarHTML(c, size, silhouette) {
   return `<div class="avatar ${size}"><img src="${c.img}" alt="${c.name}"><span class="ph">PLACEHOLDER</span></div>`;
 }
 function go(route) { location.hash = "#/" + route; }
+function setHeader() {
+  const el = document.getElementById("headerBadge"); if (!el) return;
+  if (!S.onboarded) { el.textContent = "Pick your coach"; return; }
+  const c = coach();
+  el.innerHTML = `<b>${c.name}</b> &nbsp;&middot;&nbsp; <span class="flame">&#128293;${streak()}</span>`;
+}
 function setTabs(active) {
+  setHeader();
   tabbar.classList.remove("hidden");
   document.querySelectorAll(".tab").forEach((b) => {
     b.classList.toggle("on", b.dataset.route === active);
@@ -232,6 +239,7 @@ function toast(msg) {
 /* ----- onboarding ----- */
 let ob = { step: 0, goal: null, habits: [], answers: [] };
 function renderOnboarding() {
+  setHeader();
   tabbar.classList.add("hidden");
   const dots = `<div class="step-dots">${[0, 1, 2].map((i) => `<i class="${ob.step >= i ? "on" : ""}"></i>`).join("")}</div>`;
   if (ob.step === 0) {
@@ -336,8 +344,8 @@ function renderHome() {
     <button class="btn ghost" id="widgetbtn">Preview home-screen widget</button>
     <div class="card">
       <div class="set-row">
-        <div class="txt">Text me like srsly
-          <small>Coach check-ins pop up like texts. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. Timed sends need the native app; this shows the feel.</small>
+        <div class="txt">Coach check-ins
+          <small>Your coach texts you in their own voice. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. Timed sends need the native app; this shows the feel.</small>
         </div>
         <button class="toggle ${S.textsOn ? "on" : ""}" id="texttoggle" aria-label="toggle texts"><i></i></button>
       </div>
@@ -472,7 +480,7 @@ function renderWidget() {
       <div class="widget-mock">
         <div class="w-head">
           ${avatarHTML(c, "sm")}
-          <div><div class="w-name">${c.name} - Character Coach</div><div class="w-line">${line}</div></div>
+          <div><div class="w-name">${c.name}</div><div class="w-line">${line}</div></div>
         </div>
         <div class="week">${week.map((w) => `
           <div class="day ${w.ds === todayStr() ? "today" : ""}">
