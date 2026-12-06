@@ -309,7 +309,100 @@ function renderReveal() {
   document.getElementById("meet").onclick = () => go("home");
 }
 
-/* ----- home ----- */
+/* ----- home: Today + Progress combined (Arc Tracker layouts) ----- */
+const RANK_MS = [0, 10, 25, 50, 100];
+const ARC = {
+  relentless: { title: "The Relentless", hue: 14, ranks: ["Recruit", "Grinder", "Warhorse", "Berserker", "Juggernaut"] },
+  prodigy: { title: "The Prodigy", hue: 205, ranks: ["Novice", "Climber", "Riser", "Breakthrough", "Prodigy"] },
+  freespirit: { title: "The Free Spirit", hue: 150, ranks: ["Free Radical", "Jester", "Trickster", "Wildcard", "Nomad"] },
+};
+const TRAITS = [
+  { key: "discipline", name: "Discipline", from: "your first habit" },
+  { key: "consistency", name: "Consistency", from: "full clears and streaks" },
+  { key: "courage", name: "Courage", from: "coming back after a miss" },
+  { key: "focus", name: "Focus", from: "your other habits" },
+];
+function arcOf() { return ARC[S.archetype] || ARC.relentless; }
+function fullClearCount() { return Object.keys(S.log).filter(allDone).length; }
+function longestStreak() {
+  const days = Object.keys(S.log).filter(allDone).sort();
+  let best = 0, run = 0, prev = null;
+  days.forEach((ds) => {
+    run = prev && Math.round((new Date(ds) - new Date(prev)) / 864e5) === 1 ? run + 1 : 1;
+    best = Math.max(best, run); prev = ds;
+  });
+  return best;
+}
+function ringMeter(frac, size, stroke, hue, inner) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac));
+  return `<div class="ring-meter" style="width:${size}px;height:${size}px;--hue:${hue}">
+    <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
+      <circle class="rm-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"/>
+      ${f > 0 ? `<circle class="rm-fill" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" stroke-dasharray="${c.toFixed(2)}" style="--c:${c.toFixed(2)};stroke-dashoffset:${(c * (1 - f)).toFixed(2)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>` : ""}
+    </svg><div class="rm-inner">${inner}</div></div>`;
+}
+function rankCardHTML(c) {
+  const a = arcOf(), total = fullClearCount();
+  let idx = 0; RANK_MS.forEach((m, i) => { if (total >= m) idx = i; });
+  const next = RANK_MS[idx + 1];
+  const frac = next ? (total - RANK_MS[idx]) / (next - RANK_MS[idx]) : 1;
+  const line1 = next ? `${Math.round(frac * 100)}% to <b>${a.ranks[idx + 1]}</b>` : "Top rank \u00b7 holding";
+  const line2 = next ? `${next - total} more full clears` : "Keep clearing days to hold it";
+  const emblems = a.ranks.map((n, i) => {
+    const reached = i <= idx;
+    return `<div class="emblem-wrap"><div class="emblem" data-tier="${reached ? i : 0}" style="--hue:${a.hue}">
+      <div class="ring ring-outer"></div><div class="ring ring-mid"></div><div class="glow"></div>
+      <div class="icon"><img src="${c.img}" alt=""></div></div>
+      <div class="emblem-name${reached ? " reached" : ""}${reached && i === 4 ? " top" : ""}">${n}</div></div>`;
+  }).join("");
+  return `<div class="card accent rank-card"><div class="rank-head">
+    ${ringMeter(frac, 104, 8, a.hue, `<img class="rm-face" src="${c.img}" alt="">`)}
+    <div><div class="card-kicker">${a.title}</div><div class="rank-name">${a.ranks[idx]}</div>
+    <div class="rank-line">${line1}</div><div class="rank-sub">${line2}</div></div></div>
+    <div class="emblem-row">${emblems}</div></div>`;
+}
+function heatHTML(n) {
+  let out = ""; const t = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(t); d.setDate(d.getDate() - i);
+    const ds = todayStr(d), day = S.log[ds];
+    let lvl = 0;
+    if (day && S.habits.length) {
+      const got = S.habits.filter((h, k) => day[k]).length;
+      lvl = got === S.habits.length ? 3 : got ? Math.min(2, Math.ceil(got / S.habits.length * 3)) : 0;
+    }
+    out += `<div class="cell" data-lvl="${lvl}" title="${ds}"></div>`;
+  }
+  return out;
+}
+const traitLevel = (p) => Math.floor((1 + Math.sqrt(1 + 8 * p / 5)) / 2);
+const traitFloor = (n) => 5 * n * (n - 1) / 2;
+function profileRows() {
+  const total = { discipline: 0, consistency: 0, courage: 0, focus: 0 }, week = { ...total };
+  const wf = new Date(); wf.setDate(wf.getDate() - 6); const wfs = todayStr(wf);
+  const days = Object.keys(S.log).sort();
+  days.forEach((ds) => {
+    const day = S.log[ds], p = { discipline: 0, consistency: 0, courage: 0, focus: 0 };
+    if (day[0]) p.discipline += 1;
+    if (allDone(ds)) p.consistency += 1;
+    p.focus += Math.min(2, S.habits.filter((h, k) => k > 0 && day[k]).length) * 0.5;
+    const prev = new Date(ds); prev.setDate(prev.getDate() - 1);
+    if (day[0] && !S.log[todayStr(prev)]) p.courage += 1;
+    Object.keys(p).forEach((k) => { total[k] += p[k]; if (ds >= wfs) week[k] += p[k]; });
+  });
+  return TRAITS.map((t) => {
+    const p = total[t.key], lv = traitLevel(p), lo = traitFloor(lv), hi = traitFloor(lv + 1);
+    return { ...t, level: lv, frac: (p - lo) / (hi - lo), gained: Math.round(week[t.key] * 10) / 10 };
+  });
+}
+function profileHTML() {
+  const a = arcOf();
+  return `<div class="card char-profile"><div class="card-kicker">Character profile</div>
+    <p class="card-note">Shaped by what you actually do. It grows every day you show up.</p>
+    ${profileRows().map((r) => `<div class="trait"><div class="trait-top"><b>${r.name}</b><span>Level ${r.level}</span></div>
+      <div class="trait-bar" style="--hue:${a.hue}"><i style="width:${Math.round(r.frac * 100)}%"></i></div>
+      <div class="trait-sub"><span>From ${r.from}</span>${r.gained > 0 ? `<span class="up">+${r.gained} this week</span>` : "<span>No change this week</span>"}</div></div>`).join("")}</div>`;
+}
 function renderHome() {
   setTabs("home");
   const c = coach();
@@ -318,15 +411,17 @@ function renderHome() {
   const line = streak() >= 7 ? "Seven straight. You're becoming the person everyone else talks about." : c.daily[dayOfYear() % c.daily.length];
   const week = weekDates();
   screen.innerHTML = `
-    <div class="card coach-line">
-      ${avatarHTML(c, "md")}
-      <div class="bubble">${line}</div>
+    <div class="daily-quote"><p class="q">\u201c${line}\u201d</p><div class="by">${c.name} \u00b7 your coach</div></div>
+    ${rankCardHTML(c)}
+    <div class="stat-row">
+      <div class="stat"><div class="num"><svg class="fl" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4-3 6-3 10a3 3 0 0 0 6 0c0-1-.4-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-6 6-8 7-14z"/></svg> ${streak()}</div><div class="lbl">Current streak</div></div>
+      <div class="stat"><div class="num">${longestStreak()}</div><div class="lbl">Longest streak</div></div>
+      <div class="stat"><div class="num">${fullClearCount()}</div><div class="lbl">Full clears</div></div>
     </div>
-    <div class="card">
-      <div class="xp-row"><span><b>${S.xp} XP</b> &nbsp; <span class="streak-flame"><svg class="fl" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4-3 6-3 10a3 3 0 0 0 6 0c0-1-.4-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-6 6-8 7-14z"/></svg> ${streak()}-day streak</span></span><span>${S.goal || ""}</span></div>
-      <div class="xp-bar"><i style="width:${Math.min(100, S.xp % 200 / 2)}%"></i></div>
-    </div>
-    <h2>Today</h2>
+    <div class="card"><div class="heat-cap">Last 30 days \u2014 brighter means more of what was due got done</div>
+      <div class="heatgrid">${heatHTML(30)}</div></div>
+    ${profileHTML()}
+    <h2>Today's habits</h2>
     ${S.habits.map((h, i) => `
       <div class="habit ${day[i] ? "done" : ""}" data-i="${i}">
         <div class="box">&#10003;</div>
@@ -334,6 +429,10 @@ function renderHome() {
         <span class="pill" style="background:${TAGS[h.tag].color}22;color:${TAGS[h.tag].color}">${TAGS[h.tag].label}</span>
       </div>`).join("")}
     <div class="card" style="margin-top:16px">
+      <div class="xp-row"><span><b>${S.xp} XP</b></span><span>${S.goal || ""}</span></div>
+      <div class="xp-bar"><i style="width:${Math.min(100, S.xp % 200 / 2)}%"></i></div>
+    </div>
+    <div class="card">
       <h2>This week</h2>
       <div class="week">${week.map((w) => `
         <div class="day ${w.ds === ds ? "today" : ""}">
