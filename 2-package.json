@@ -1,0 +1,14 @@
+{
+  "name": "character-coach-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototype native shell around the Character Coach web app. Separate project from Arc Tracker. Does not touch the live sites or the Apple account.",
+  "scripts": {
+    "sync": "cap sync"
+  },
+  "dependencies": {
+    "@capacitor/cli": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/ios": "^8.6.2"
+  }
+}
