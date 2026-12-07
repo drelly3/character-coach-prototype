@@ -314,3 +314,22 @@ details.guide-more > summary::-webkit-details-marker { display: none; }
 details.guide-more > summary::after { content: '›'; margin-left: auto; color: var(--faint); transition: transform .2s ease; }
 details.guide-more[open] > summary::after { transform: rotate(90deg); }
 details.guide-more p { padding: 0 12px 10px; }
+
+/* ---------- arc in pictures, weekly review, notes, habit editing ---------- */
+.gal-sub { color: var(--muted); font-size: 13px; line-height: 1.45; margin-bottom: 10px; }
+.gal-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
+.gal-tile { aspect-ratio: 1; border-radius: var(--radius); background: linear-gradient(140deg, color-mix(in srgb, var(--gc) 55%, var(--card)), var(--card)); border: 1px solid var(--border); display: flex; align-items: flex-end; padding: 8px; }
+.gal-tile span { font-size: 11px; font-weight: 600; color: #fff; background: rgba(0,0,0,0.45); padding: 2px 7px; border-radius: 6px; }
+.fld { display: block; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+textarea { width: 100%; margin-top: 6px; background: var(--card2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--font-body); font-size: 14px; padding: 10px 12px; resize: vertical; }
+textarea:focus { outline: none; border-color: var(--accent); }
+.wr-past { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.wr-past:last-child { border-bottom: none; }
+.wr-past b { font-size: 13px; }
+.wr-past p { color: var(--muted); font-size: 13.5px; margin-top: 3px; }
+.note-row { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.note-row:last-child { border-bottom: none; }
+.note-row span { color: var(--faint); font-size: 12px; flex-shrink: 0; }
+.hab-edit { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.hab-edit input { flex: 1; background: var(--card2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--font-body); font-size: 14px; padding: 10px 12px; }
+.hab-edit input:focus { outline: none; border-color: var(--accent); }
