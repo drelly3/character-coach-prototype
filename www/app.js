@@ -144,6 +144,7 @@ function fresh() {
     onboarded: false, goal: null, habits: [], archetype: null,
     xp: 0, log: {}, /* "2026-12-05": {habitIndex: true} */
     chat: [], unread: 0, missedNotedFor: null, textsOn: false,
+    weekly: [], notes: [],
   };
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -200,6 +201,7 @@ function checkMiss() {
   }
 }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
 /* ---------------- rendering ---------------- */
 const screen = document.getElementById("screen");
@@ -448,7 +450,10 @@ function renderHome() {
         </div>
         <button class="toggle ${S.textsOn ? "on" : ""}" id="texttoggle" aria-label="toggle texts"><i></i></button>
       </div>
-    </div>`;
+    </div>
+    ${galleryHTML()}
+    ${weeklyReviewHTML()}
+    ${notesHTML()}`;
   document.querySelectorAll(".habit").forEach((el) => (el.onclick = () => {
     const i = +el.dataset.i;
     S.log[ds] = S.log[ds] || {};
@@ -462,6 +467,58 @@ function renderHome() {
   }));
   document.getElementById("widgetbtn").onclick = () => go("widget");
   document.getElementById("texttoggle").onclick = () => flipTexts(renderHome);
+  document.getElementById("wrSave").onclick = () => {
+    const went = document.getElementById("wr_went").value.trim().slice(0, 400);
+    const advice = document.getElementById("wr_advice").value.trim().slice(0, 400);
+    const adjust = document.getElementById("wr_adjust").value.trim().slice(0, 400);
+    if (!went && !advice && !adjust) { toast("Write something first"); return; }
+    S.weekly = S.weekly || [];
+    S.weekly.push({ t: Date.now(), went, advice, adjust });
+    save(); toast("Review saved"); renderHome();
+  };
+  document.getElementById("noteSave").onclick = () => {
+    const text = document.getElementById("noteNew").value.trim().slice(0, 2000);
+    if (!text) { toast("Write something first"); return; }
+    S.notes = S.notes || [];
+    S.notes.push({ id: Date.now().toString(36), text, t: Date.now() });
+    save(); toast("Note saved"); renderHome();
+  };
+}
+function galleryHTML() {
+  const days = Object.keys(S.log).filter((ds) => S.habits.some((h, i) => S.log[ds][i])).sort().reverse();
+  const tiles = days.map((ds) => {
+    const i = S.habits.findIndex((h, j) => S.log[ds][j]);
+    const col = TAGS[S.habits[i].tag].color;
+    const label = new Date(ds + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
+    return `<div class="gal-tile" style="--gc:${col}"><span>${label}</span></div>`;
+  }).join("");
+  return `<h2>Your arc in pictures</h2>
+    <p class="gal-sub">Proof photos from your check-ins land here, so you can scroll back and see how far you have come. In this demo, colored tiles stand in for photos.</p>
+    <div class="gal-grid">${tiles}</div>`;
+}
+function weeklyReviewHTML() {
+  const past = (S.weekly || []).slice().reverse().map((w) =>
+    `<div class="wr-past"><b>${new Date(w.t).toLocaleDateString([], { month: "short", day: "numeric" })}</b><p>${escapeHtml(w.went)}</p></div>`).join("");
+  return `<h2>Weekly Arc Review</h2>
+    <p class="gal-sub">Your report says what happened. This is where you work out why, every Sunday.</p>
+    <div class="card">
+      <label class="fld">What worked this week?<textarea id="wr_went" rows="3"></textarea></label>
+      <label class="fld">What got in the way, and what will you do about it?<textarea id="wr_advice" rows="3"></textarea></label>
+      <label class="fld">Next week's commitments: does a habit need to get easier, harder, or swapped?<textarea id="wr_adjust" rows="3"></textarea></label>
+      <button class="btn" id="wrSave">Save this week's review</button>
+    </div>
+    ${past ? `<div class="card">${past}</div>` : ""}`;
+}
+function notesHTML() {
+  const list = (S.notes || []).slice().sort((a, b) => b.t - a.t).map((n) =>
+    `<div class="note-row"><b>${escapeHtml(n.text.split("\n")[0])}</b><span>${new Date(n.t).toLocaleDateString([], { month: "short", day: "numeric" })}</span></div>`).join("");
+  return `<h2>Notes</h2>
+    <div class="card">
+      <p class="gal-sub">Plans, lessons, ideas. Free write whatever does not fit anywhere else.</p>
+      <div id="noteList">${list || '<p class="gal-sub">No notes yet.</p>'}</div>
+      <textarea id="noteNew" rows="4" placeholder="Write what is on your mind..."></textarea>
+      <button class="btn ghost" id="noteSave">Save note</button>
+    </div>`;
 }
 async function flipTexts(rerender) {
   if (!S.textsOn && "Notification" in window && Notification.permission === "default") {
@@ -482,6 +539,12 @@ function renderSetup() {
   screen.innerHTML = `
     <h1>Setup</h1>
     <div class="sub">Everything about your arc, in one place.</div>
+    <h2>Your habits</h2>
+    <div class="card">
+      ${S.habits.map((h, i) => `<div class="hab-edit"><input type="text" data-habit="${i}" value="${escapeHtml(h.name)}" maxlength="60" placeholder="Name this habit"><span class="pill" style="background:${TAGS[h.tag].color}22;color:${TAGS[h.tag].color}">${TAGS[h.tag].label}</span></div>`).join("")}
+      ${S.habits.length < 6 ? `<button class="btn ghost" id="addHabit">+ Add a habit</button>` : ""}
+      <button class="btn" id="saveHabits">Save habits</button>
+    </div>
     ${group("start", "\u{1F4D6}", "Start here", "How the whole thing works", `
       <p class="guide-lead">Pick your coach, check off your habits every day, and let your rank, XP and character grow from what you actually do.</p>
       <h2>Get started</h2>
@@ -519,6 +582,22 @@ function renderSetup() {
     d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
   document.getElementById("texttoggle-setup").onclick = () => flipTexts(renderSetup);
   document.getElementById("resetdemo").onclick = () => { seedDemo(); toast("Demo data reset"); renderSetup(); };
+  document.getElementById("saveHabits").onclick = () => {
+    document.querySelectorAll("[data-habit]").forEach((inp) => {
+      const i = +inp.dataset.habit;
+      if (!S.habits[i]) return;
+      const name = inp.value.trim();
+      S.habits[i].name = name || S.habits[i].name || "New habit";
+    });
+    save(); toast("Habits saved"); renderSetup();
+  };
+  const addHabitBtn = document.getElementById("addHabit");
+  if (addHabitBtn) addHabitBtn.onclick = () => {
+    S.habits.push({ name: "", tag: "train" });
+    save(); renderSetup();
+    const inputs = document.querySelectorAll("[data-habit]");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  };
 }
 function weekDates() {
   const out = []; const d = new Date();
@@ -677,6 +756,12 @@ function seedDemo() {
       { who: "coach", text: "You went quiet on me yesterday. That the rival I picked? Get today's done.", t: Date.now() - 3600000 },
     ],
     unread: 1, missedNotedFor: d(1),
+    weekly: [
+      { t: Date.now() - 86400000 * 7, went: "Mornings before work stuck. Three full clears.", advice: "Evenings fell apart. Move reading to lunch.", adjust: "Keep the gym at 6 AM, swap the reading slot." },
+    ],
+    notes: [
+      { id: "n1", text: "Morning routine idea: gym bag packed the night before. Fewer excuses at 6 AM.", t: Date.now() - 86400000 * 2 },
+    ],
   };
   save();
 }
