@@ -291,3 +291,26 @@ header.top .word { font-family:var(--font-display); font-weight:700; font-size:1
 .trait-bar i{display:block;height:100%;border-radius:4px;background:hsl(var(--hue) 85% 60%)}
 .trait-sub{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--faint)}
 .trait-sub .up{color:#6BF09A;font-weight:600;white-space:nowrap}
+
+/* ---------- setup groups (fold-away categories, Arc style) ---------- */
+details.set-group { margin: 0 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+details.set-group > summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; }
+details.set-group > summary::-webkit-details-marker { display: none; }
+details.set-group > summary::after { content: '›'; margin-left: auto; font-size: 22px; color: var(--faint); transition: transform .2s ease; }
+details.set-group[open] > summary::after { transform: rotate(90deg); }
+.sg-icon { font-size: 20px; }
+.sg-title { font-weight: 700; font-size: 15px; }
+.sg-title small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.sg-body { padding: 0 16px 16px; }
+.sg-body h2 { font-size: 15px; margin: 14px 0 8px; }
+.sg-body p, .sg-body li { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.sg-body ol { padding-left: 20px; }
+.sg-body li { margin-bottom: 8px; }
+.sg-body li b, .sg-body p b { color: var(--text); }
+.sg-body .guide-lead { color: var(--text); font-size: 14.5px; }
+details.guide-more { margin: 8px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card2); }
+details.guide-more > summary { padding: 10px 12px; cursor: pointer; font-size: 14px; font-weight: 600; list-style: none; display: flex; }
+details.guide-more > summary::-webkit-details-marker { display: none; }
+details.guide-more > summary::after { content: '›'; margin-left: auto; color: var(--faint); transition: transform .2s ease; }
+details.guide-more[open] > summary::after { transform: rotate(90deg); }
+details.guide-more p { padding: 0 12px 10px; }
