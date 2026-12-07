@@ -142,11 +142,40 @@ function load() {
 function fresh() {
   return {
     onboarded: false, goal: null, habits: [], archetype: null,
-    xp: 0, log: {}, /* "2026-12-05": {habitIndex: true} */
+    xp: 0, log: {}, /* "2026-12-05": {habitId: true} */
+    proofs: {}, /* "2026-12-05": dataURL of the non-negotiable's photo */
     chat: [], unread: 0, missedNotedFor: null, textsOn: false,
-    weekly: [], notes: [],
+    weekly: [], notes: [], noteFolders: [],
   };
 }
+/* One-time upgrade: habits used to be keyed by position in the log. Give each a stable id
+   (h1 is always the non-negotiable) and remap the log, so habits can be removed safely. */
+function migrate() {
+  let changed = false;
+  if (S.habits.length && !S.habits[0].id) {
+    S.habits = S.habits.map((h, i) => ({ id: "h" + (i + 1), name: h.name, tag: h.tag || "train", sched: { every: "daily" }, remind: "" }));
+    const nl = {};
+    Object.keys(S.log || {}).forEach((ds) => {
+      nl[ds] = {};
+      Object.keys(S.log[ds]).forEach((k) => {
+        const i = +k;
+        if (!isNaN(i) && S.habits[i]) nl[ds][S.habits[i].id] = true;
+      });
+    });
+    S.log = nl;
+    changed = true;
+  }
+  if (!S.proofs) { S.proofs = {}; changed = true; }
+  if (!S.noteFolders) { S.noteFolders = []; changed = true; }
+  if ((S.notes || []).some((n) => n.text !== undefined)) {
+    S.notes = S.notes.map((n) => n.text !== undefined
+      ? { id: n.id, folder: "", html: "<p>" + escapeHtml(n.text) + "</p>", t: n.t }
+      : n);
+    changed = true;
+  }
+  if (changed) save();
+}
+migrate();
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 function coach() { return COACHES[S.archetype] || COACHES.relentless; }
 function todayStr(d) { d = d || new Date(); return d.toISOString().slice(0, 10); }
@@ -159,8 +188,37 @@ function streak() {
 }
 function allDone(ds) {
   const day = S.log[ds];
-  if (!day || !S.habits.length) return false;
-  return S.habits.every((h, i) => day[i]);
+  if (!day || !S.habits.length || !day.h1) return false;
+  return S.habits.filter((h) => requiredOn(h, ds)).every((h) => day[h.id]);
+}
+function habById(id) { return S.habits.find((h) => h.id === id); }
+function dayOfWeek(ds) { return new Date(ds + "T12:00:00").getDay(); }
+/* does this habit count against the day-clear on this date? */
+function requiredOn(h, ds) {
+  if (h.id === "h1") return true;
+  const s = h.sched || { every: "daily" };
+  if (s.every === "daily") return true;
+  if (s.every === "days") return (s.days || []).includes(dayOfWeek(ds));
+  if (s.every === "week") return weekCount(h.id, ds) < (s.n || 3);
+  return false; /* bonus: never required */
+}
+/* how many times this habit is already logged in ds's Monday-to-Sunday week, before ds */
+function weekCount(id, ds) {
+  const d = new Date(ds + "T12:00:00");
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); /* Monday */
+  let n = 0;
+  while (todayStr(d) < ds) {
+    if (S.log[todayStr(d)] && S.log[todayStr(d)][id]) n++;
+    d.setDate(d.getDate() + 1);
+  }
+  return n;
+}
+function schedText(h) {
+  const s = h.sched || { every: "daily" };
+  if (s.every === "week") return (s.n || 3) + "\u00d7 a week";
+  if (s.every === "days") return (s.days || []).slice().sort().map((d) => "SMTWTFS"[d]).join(" \u00b7 ") || "Pick days in Setup";
+  if (s.every === "bonus") return "Bonus \u00b7 never required";
+  return "";
 }
 function dayOfYear() { const d = new Date(); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5); }
 
@@ -192,8 +250,8 @@ function checkMiss() {
   if (!S.onboarded || !S.habits.length) return;
   const y = yesterdayStr();
   const day = S.log[y];
-  const anyDoneYesterday = day && S.habits.some((h, i) => day[i]);
-  const allDoneYesterday = day && S.habits.every((h, i) => day[i]);
+  const anyDoneYesterday = day && S.habits.some((h) => day[h.id]);
+  const allDoneYesterday = allDone(y);
   const everLogged = Object.keys(S.log).length > 0;
   if (everLogged && !allDoneYesterday && S.missedNotedFor !== y && anyDoneYesterday !== undefined) {
     S.missedNotedFor = y;
@@ -284,7 +342,7 @@ function renderOnboarding() {
       ob.answers.forEach((a) => tally[a]++);
       S.archetype = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0];
       S.goal = ob.goal;
-      S.habits = ob.habits.map((i) => HABIT_PRESETS[i]);
+      S.habits = ob.habits.map((i, k) => ({ id: "h" + (k + 1), name: HABIT_PRESETS[i].name, tag: HABIT_PRESETS[i].tag, sched: { every: "daily" }, remind: "" }));
       S.onboarded = true;
       S.chat = [{ who: "coach", text: coach().intro, t: Date.now() }];
       S.unread = 1;
@@ -370,8 +428,9 @@ function heatHTML(n) {
     const ds = todayStr(d), day = S.log[ds];
     let lvl = 0;
     if (day && S.habits.length) {
-      const got = S.habits.filter((h, k) => day[k]).length;
-      lvl = got === S.habits.length ? 3 : got ? Math.min(2, Math.ceil(got / S.habits.length * 3)) : 0;
+      const due = S.habits.filter((h) => requiredOn(h, ds));
+      const got = S.habits.filter((h) => day[h.id]).length;
+      lvl = allDone(ds) ? 3 : got ? Math.min(2, Math.ceil(got / Math.max(1, due.length) * 3)) : 0;
     }
     out += `<div class="cell" data-lvl="${lvl}" title="${ds}"></div>`;
   }
@@ -385,11 +444,11 @@ function profileRows() {
   const days = Object.keys(S.log).sort();
   days.forEach((ds) => {
     const day = S.log[ds], p = { discipline: 0, consistency: 0, courage: 0, focus: 0 };
-    if (day[0]) p.discipline += 1;
+    if (day.h1) p.discipline += 1;
     if (allDone(ds)) p.consistency += 1;
-    p.focus += Math.min(2, S.habits.filter((h, k) => k > 0 && day[k]).length) * 0.5;
+    p.focus += Math.min(2, S.habits.filter((h) => h.id !== "h1" && day[h.id]).length) * 0.5;
     const prev = new Date(ds); prev.setDate(prev.getDate() - 1);
-    if (day[0] && !S.log[todayStr(prev)]) p.courage += 1;
+    if (day.h1 && !S.log[todayStr(prev)]) p.courage += 1;
     Object.keys(p).forEach((k) => { total[k] += p[k]; if (ds >= wfs) week[k] += p[k]; });
   });
   return TRAITS.map((t) => {
@@ -424,12 +483,8 @@ function renderHome() {
       <div class="heatgrid">${heatHTML(30)}</div></div>
     ${profileHTML()}
     <h2>Today's habits</h2>
-    ${S.habits.map((h, i) => `
-      <div class="habit ${day[i] ? "done" : ""}" data-i="${i}">
-        <div class="box">&#10003;</div>
-        <div class="name">${h.name}</div>
-        <span class="pill" style="background:${TAGS[h.tag].color}22;color:${TAGS[h.tag].color}">${TAGS[h.tag].label}</span>
-      </div>`).join("")}
+    <p class="gal-sub">Tap a habit when it's done. Your non-negotiable needs proof: add a photo and it checks off (+2 XP). It lands in your arc gallery below.</p>
+    ${S.habits.map((h) => habitRowHTML(h, day, ds)).join("")}
     <div class="card" style="margin-top:16px">
       <div class="xp-row"><span><b>${S.xp} XP</b></span><span>${S.goal || ""}</span></div>
       <div class="xp-bar"><i style="width:${Math.min(100, S.xp % 200 / 2)}%"></i></div>
@@ -439,7 +494,7 @@ function renderHome() {
       <div class="week">${week.map((w) => `
         <div class="day ${w.ds === ds ? "today" : ""}">
           <div class="d">${w.label}</div>
-          <div class="dots">${(S.log[w.ds] ? S.habits.map((h, i) => S.log[w.ds][i] ? `<i style="background:${TAGS[h.tag].color}"></i>` : "") : []).join("")}</div>
+          <div class="dots">${(S.log[w.ds] ? S.habits.map((h) => S.log[w.ds][h.id] ? `<i style="background:${TAGS[h.tag].color}"></i>` : "") : []).join("")}</div>
         </div>`).join("")}</div>
     </div>
     <button class="btn ghost" id="widgetbtn">Preview home-screen widget</button>
@@ -455,16 +510,32 @@ function renderHome() {
     ${weeklyReviewHTML()}
     ${notesHTML()}`;
   document.querySelectorAll(".habit").forEach((el) => (el.onclick = () => {
-    const i = +el.dataset.i;
+    const id = el.dataset.hab;
     S.log[ds] = S.log[ds] || {};
-    S.log[ds][i] = !S.log[ds][i];
-    if (S.log[ds][i]) {
+    if (id === "h1") {
+      if (!el.classList.contains("done")) {
+        /* the non-negotiable only checks off with proof: a tap asks for the photo instead */
+        const picker = document.querySelector("[data-proof]");
+        if (picker) picker.click();
+        return;
+      }
+      delete S.log[ds].h1;
+      delete S.proofs[ds];
+      save(); renderHome(); return;
+    }
+    S.log[ds][id] = !S.log[ds][id];
+    if (S.log[ds][id]) {
       S.xp += 10;
       pushCoachMsg(pick(c.complete));
     }
     save();
     renderHome();
   }));
+  document.querySelectorAll("[data-proof]").forEach((inp) => (inp.onchange = () => {
+    if (inp.files && inp.files[0]) addProof(ds, inp.files[0]);
+  }));
+  const proofRemove = document.querySelector("[data-proof-remove]");
+  if (proofRemove) proofRemove.onclick = () => { delete S.log[ds].h1; delete S.proofs[ds]; save(); renderHome(); };
   document.getElementById("widgetbtn").onclick = () => go("widget");
   document.getElementById("texttoggle").onclick = () => flipTexts(renderHome);
   document.getElementById("wrSave").onclick = () => {
@@ -476,25 +547,62 @@ function renderHome() {
     S.weekly.push({ t: Date.now(), went, advice, adjust });
     save(); toast("Review saved"); renderHome();
   };
-  document.getElementById("noteSave").onclick = () => {
-    const text = document.getElementById("noteNew").value.trim().slice(0, 2000);
-    if (!text) { toast("Write something first"); return; }
-    S.notes = S.notes || [];
-    S.notes.push({ id: Date.now().toString(36), text, t: Date.now() });
-    save(); toast("Note saved"); renderHome();
+  wireNotes(document);
+}
+function habitRowHTML(h, day, ds) {
+  const done = !!day[h.id];
+  const pill = `<span class="pill" style="background:${TAGS[h.tag].color}22;color:${TAGS[h.tag].color}">${TAGS[h.tag].label}</span>`;
+  if (h.id === "h1") {
+    const proof = S.proofs[ds];
+    const row = proof
+      ? `<img class="proof-thumb" src="${proof}" alt="Your proof"><span class="proof-ok">Proof +2 XP</span><label class="proof-link">Replace<input type="file" accept="image/*" data-proof hidden></label><button type="button" class="proof-link" data-proof-remove>Remove</button>`
+      : `<label class="proof-add">+ Add proof to check it off <span>(+2 XP)</span><input type="file" accept="image/*" data-proof hidden></label>`;
+    return `<div class="habit nonneg ${done ? "done" : ""}" data-hab="h1">
+      <div class="box">&#10003;</div>
+      <div class="name">${escapeHtml(h.name) || "Non-negotiable"}<small class="nn-sub">Non-negotiable \u00b7 every day</small></div>
+      ${pill}
+    </div>
+    <div class="proof-row">${row}</div>`;
+  }
+  const sched = schedText(h);
+  return `<div class="habit ${done ? "done" : ""}" data-hab="${h.id}">
+    <div class="box">&#10003;</div>
+    <div class="name">${escapeHtml(h.name)}${sched ? `<small class="nn-sub">${sched}</small>` : ""}</div>
+    ${pill}
+  </div>`;
+}
+/* proof photos are scaled down and kept on this device, one per day */
+function addProof(ds, file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 480, scale = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      S.proofs[ds] = cv.toDataURL("image/jpeg", 0.72);
+      S.log[ds] = S.log[ds] || {};
+      if (!S.log[ds].h1) { S.log[ds].h1 = true; S.xp += 12; } /* 10 for the habit + 2 for the proof */
+      save();
+      pushCoachMsg(pick(coach().complete));
+      renderHome();
+    };
+    img.src = reader.result;
   };
+  reader.readAsDataURL(file);
 }
 function galleryHTML() {
-  const days = Object.keys(S.log).filter((ds) => S.habits.some((h, i) => S.log[ds][i])).sort().reverse();
-  const tiles = days.map((ds) => {
-    const i = S.habits.findIndex((h, j) => S.log[ds][j]);
-    const col = TAGS[S.habits[i].tag].color;
-    const label = new Date(ds + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
-    return `<div class="gal-tile" style="--gc:${col}"><span>${label}</span></div>`;
+  const days = Object.keys(S.log).filter((d) => S.habits.some((h) => S.log[d][h.id])).sort().reverse();
+  const tiles = days.map((d) => {
+    const label = new Date(d + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
+    if (S.proofs[d]) return `<div class="gal-tile photo"><img src="${S.proofs[d]}" alt="Proof from ${label}"><span>${label}</span></div>`;
+    const h = S.habits.find((x) => S.log[d][x.id]);
+    return `<div class="gal-tile" style="--gc:${TAGS[h.tag].color}"><span>${label}</span></div>`;
   }).join("");
   return `<h2>Your arc in pictures</h2>
-    <p class="gal-sub">Proof photos from your check-ins land here, so you can scroll back and see how far you have come. In this demo, colored tiles stand in for photos.</p>
-    <div class="gal-grid">${tiles}</div>`;
+    <p class="gal-sub">The photo from each day's non-negotiable lands here, so you can scroll back and see how far you have come. Days without a photo show as colored tiles.</p>
+    ${days.length ? `<div class="gal-grid">${tiles}</div>` : '<div class="card"><p class="gal-sub" style="margin:0">Nothing here yet. Add a photo to your non-negotiable above and it lands here.</p></div>'}`;
 }
 function weeklyReviewHTML() {
   const past = (S.weekly || []).slice().reverse().map((w) =>
@@ -509,16 +617,211 @@ function weeklyReviewHTML() {
     </div>
     ${past ? `<div class="card">${past}</div>` : ""}`;
 }
+/* ---- Notes: same rich-text notes as the real app (folders, search, full editor) ---- */
+const NOTE_MAX = 60000; // characters of HTML per note
+let noteFolder = "all", noteSearch = "";
+const liveNotes = () => (S.notes || []).filter((n) => !n.deleted);
+const liveFolders = () => (S.noteFolders || []).filter((f) => !f.deleted).sort((a, b) => a.name.localeCompare(b.name));
+function noteId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+// only the formatting the editor makes is kept; anything else (pasted styles, scripts, links) is dropped
+const NOTE_TAGS = { H1: 1, H2: 1, H3: 1, P: 1, DIV: 1, BR: 1, UL: 1, OL: 1, LI: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, STRIKE: 1 };
+function cleanNoteHtml(html) {
+  const doc = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html");
+  const walk = (node) => {
+    [...node.childNodes].forEach((ch) => {
+      if (ch.nodeType === 3) return;
+      if (ch.nodeType !== 1 || !NOTE_TAGS[ch.tagName]) {
+        if (ch.nodeType === 1 && !/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED)$/.test(ch.tagName)) { walk(ch); ch.replaceWith(...ch.childNodes); }
+        else ch.remove();
+        return;
+      }
+      const keep = (ch.tagName === "UL" && ch.classList.contains("checklist")) ? "checklist" : (ch.tagName === "LI" && ch.classList.contains("done")) ? "done" : "";
+      [...ch.attributes].forEach((a) => ch.removeAttribute(a.name));
+      if (keep) ch.className = keep;
+      walk(ch);
+    });
+  };
+  const root = doc.body.firstChild;
+  walk(root);
+  return root.innerHTML.slice(0, NOTE_MAX);
+}
+// the first line is the note's title in the list, the next bit of text its preview
+function noteParts(n) {
+  const d = new DOMParser().parseFromString("<div>" + cleanNoteHtml(n.html) + "</div>", "text/html").body.firstChild;
+  const lines = [];
+  d.querySelectorAll("h1,h2,h3,p,div,li").forEach((el) => { if (!el.querySelector("h1,h2,h3,p,div,li")) { const t = el.textContent.trim(); if (t) lines.push(t); } });
+  if (!lines.length) { const t = d.textContent.trim(); if (t) lines.push(t); }
+  return { title: lines[0] || "New note", preview: lines.slice(1).join(" ").slice(0, 90) };
+}
+function noteDate(t) {
+  const d = new Date(t), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
 function notesHTML() {
-  const list = (S.notes || []).slice().sort((a, b) => b.t - a.t).map((n) =>
-    `<div class="note-row"><b>${escapeHtml(n.text.split("\n")[0])}</b><span>${new Date(n.t).toLocaleDateString([], { month: "short", day: "numeric" })}</span></div>`).join("");
-  return `<h2>Notes</h2>
-    <div class="card">
-      <p class="gal-sub">Plans, lessons, ideas. Free write whatever does not fit anywhere else.</p>
-      <div id="noteList">${list || '<p class="gal-sub">No notes yet.</p>'}</div>
-      <textarea id="noteNew" rows="4" placeholder="Write what is on your mind..."></textarea>
-      <button class="btn ghost" id="noteSave">Save note</button>
-    </div>`;
+  const folders = liveFolders();
+  if (noteFolder !== "all" && noteFolder !== "none" && !folders.some((f) => f.id === noteFolder)) noteFolder = "all";
+  const q = noteSearch.trim().toLowerCase();
+  const list = liveNotes()
+    .filter((n) => noteFolder === "all" || (noteFolder === "none" ? !n.folder || !folders.some((f) => f.id === n.folder) : n.folder === noteFolder))
+    .map((n) => Object.assign({ n }, noteParts(n)))
+    .filter((x) => !q || (x.title + " " + x.n.html.replace(/<[^>]+>/g, " ")).toLowerCase().includes(q))
+    .sort((a, b) => b.n.t - a.n.t);
+  const chip = (id, label, count) => `<button type="button" class="nf-chip${noteFolder === id ? " on" : ""}" data-nf="${id}">${escapeHtml(label)}${count != null ? ` <span>${count}</span>` : ""}</button>`;
+  const count = (id) => liveNotes().filter((n) => id === "none" ? !n.folder || !folders.some((f) => f.id === n.folder) : n.folder === id).length;
+  const cur = folders.find((f) => f.id === noteFolder);
+  let html = `<section class="notes" id="arcNotes"><div class="notes-head"><h2>Notes</h2>` +
+    `<button type="button" class="btn notes-new" data-note-new>New note</button></div>` +
+    `<div class="nf-row">${chip("all", "All notes", liveNotes().length)}${chip("none", "Notes", count("none"))}` +
+    folders.map((f) => chip(f.id, f.name, count(f.id))).join("") +
+    `<button type="button" class="nf-chip add" data-nf-add>+ Folder</button></div>`;
+  if (cur) html += `<div class="nf-tools"><button type="button" class="linkbtn" data-nf-rename>Rename folder</button><button type="button" class="linkbtn danger" data-nf-delete>Delete folder</button></div>`;
+  html += `<div class="nf-form" id="nfForm" hidden><input type="text" id="nfName" maxlength="40" placeholder="Folder name"><button type="button" class="btn" id="nfSave">Save</button><button type="button" class="linkbtn" id="nfCancel">Cancel</button></div>`;
+  if (liveNotes().length > 3) html += `<input type="search" class="notes-search" id="notesSearch" placeholder="Search notes" value="${escapeHtml(noteSearch)}">`;
+  if (!list.length) {
+    html += `<div class="card notes-empty"><p>${q ? "No notes match that search." : "Plans, lessons, ideas, anything that doesn't fit in a win line. Tap <b>New note</b> to start one."}</p></div>`;
+  } else {
+    html += `<div class="card notes-list">` + list.map((x) =>
+      `<button type="button" class="note-row" data-note-open="${x.n.id}"><b>${escapeHtml(x.title)}</b>` +
+      `<span><time>${noteDate(x.n.t)}</time> ${escapeHtml(x.preview || "No additional text")}</span></button>`).join("") + `</div>`;
+  }
+  return html + "</section>";
+}
+function wireNotes(el) {
+  const box = el.querySelector("#arcNotes"); if (!box) return;
+  box.querySelectorAll("[data-nf]").forEach((b) => b.addEventListener("click", () => { noteFolder = b.dataset.nf; rerenderNotes(); }));
+  box.querySelectorAll("[data-note-open]").forEach((b) => b.addEventListener("click", () => openNote(b.dataset.noteOpen)));
+  box.querySelector("[data-note-new]").addEventListener("click", () => {
+    const n = { id: noteId(), folder: (noteFolder === "all" || noteFolder === "none") ? "" : noteFolder, html: "", t: Date.now() };
+    S.notes = S.notes || []; S.notes.push(n); openNote(n.id, true);
+  });
+  const form = box.querySelector("#nfForm"), name = box.querySelector("#nfName");
+  let renaming = null;
+  const showForm = (val, id) => { renaming = id; form.hidden = false; name.value = val || ""; name.focus(); };
+  box.querySelector("[data-nf-add]").addEventListener("click", () => showForm("", null));
+  const ren = box.querySelector("[data-nf-rename]"); if (ren) ren.addEventListener("click", () => { const f = S.noteFolders.find((x) => x.id === noteFolder); showForm(f.name, f.id); });
+  box.querySelector("#nfCancel").addEventListener("click", () => { form.hidden = true; });
+  const saveFolder = () => {
+    const v = name.value.trim(); if (!v) return;
+    if (renaming) { const f = S.noteFolders.find((x) => x.id === renaming); f.name = v; f.t = Date.now(); }
+    else { const f = { id: noteId(), name: v, t: Date.now() }; S.noteFolders.push(f); noteFolder = f.id; }
+    save(); rerenderNotes();
+  };
+  box.querySelector("#nfSave").addEventListener("click", saveFolder);
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") saveFolder(); });
+  const del = box.querySelector("[data-nf-delete]");
+  if (del) del.addEventListener("click", () => {
+    const f = S.noteFolders.find((x) => x.id === noteFolder);
+    if (!confirm(`Delete the folder "${f.name}"? Its notes move to Notes.`)) return;
+    f.deleted = true; f.t = Date.now();
+    liveNotes().filter((n) => n.folder === f.id).forEach((n) => { n.folder = ""; n.t = Date.now(); });
+    noteFolder = "all"; save(); rerenderNotes();
+  });
+  const search = box.querySelector("#notesSearch");
+  if (search) search.addEventListener("input", () => { noteSearch = search.value; rerenderNotes(true); });
+}
+function rerenderNotes(keepSearchFocus) {
+  const box = document.getElementById("arcNotes"); if (!box) return;
+  box.outerHTML = notesHTML();
+  wireNotes(document);
+  if (keepSearchFocus) { const s = document.getElementById("notesSearch"); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
+}
+// the full-screen editor
+const NOTE_TOOLS = [
+  { k: "h1", label: "Title", title: "Title" }, { k: "h2", label: "Heading", title: "Heading" }, { k: "h3", label: "Subheading", title: "Subheading" }, { k: "p", label: "Body", title: "Body" },
+  { k: "ul", label: "\u2022 List", title: "Bulleted list" }, { k: "ol", label: "1. List", title: "Numbered list" }, { k: "check", label: "\u2610 Checklist", title: "Checklist" },
+  { k: "bold", label: "<b>B</b>", title: "Bold" }, { k: "italic", label: "<i>I</i>", title: "Italic" }, { k: "underline", label: "<u>U</u>", title: "Underline" }, { k: "strikeThrough", label: "<s>S</s>", title: "Strikethrough" }];
+function openNote(id, isNew) {
+  const n = (S.notes || []).find((x) => x.id === id); if (!n) return;
+  const existed = !!n.html;
+  const root = document.getElementById("app");
+  const folders = liveFolders();
+  const el = document.createElement("div");
+  el.className = "note-editor"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Note");
+  el.innerHTML = `<div class="ne-bar"><button type="button" class="ne-back" data-ne-close>\u2039 Notes</button>` +
+    `<select class="ne-folder" aria-label="Folder"><option value="">Notes</option>${folders.map((f) => `<option value="${f.id}"${n.folder === f.id ? " selected" : ""}>${escapeHtml(f.name)}</option>`).join("")}</select>` +
+    `<button type="button" class="ne-delete" data-ne-delete>Delete</button><button type="button" class="ne-done" data-ne-close>Done</button></div>` +
+    `<div class="ne-tools" role="toolbar" aria-label="Formatting">${NOTE_TOOLS.map((t) => `<button type="button" data-fmt="${t.k}" title="${t.title}" aria-label="${t.title}">${t.label}</button>`).join("")}</div>` +
+    `<div class="ne-body" contenteditable="true" spellcheck="true" aria-label="Note text"></div>`;
+  root.appendChild(el);
+  document.body.style.overflow = "hidden";
+  const body = el.querySelector(".ne-body");
+  body.innerHTML = cleanNoteHtml(n.html) || "<h1><br></h1>";
+  try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) {}
+  let timer = null;
+  const store = () => {
+    clearTimeout(timer); timer = null;
+    const html = cleanNoteHtml(body.innerHTML);
+    if (html === n.html) return;
+    n.html = html; n.t = Date.now(); save();
+  };
+  body.addEventListener("input", () => {
+    // a new item made by pressing return after a ticked one starts unticked
+    body.querySelectorAll("ul.checklist li.done").forEach((li) => { if (!li.textContent.trim()) li.classList.remove("done"); });
+    clearTimeout(timer); timer = setTimeout(store, 500);
+  });
+  // some browsers put a new list inside the paragraph or heading it came from; lift it out
+  function unwrapLists() {
+    body.querySelectorAll("p,h1,h2,h3").forEach((b) => { if (b.querySelector(":scope > ul, :scope > ol")) b.replaceWith(...b.childNodes); });
+  }
+  // the browser's own list command merges a new list into one just above it, so a checklist is built
+  // by hand: the current line becomes the first item of its own checklist
+  function startChecklist(at) {
+    const near = at && at.closest("p,div,h1,h2,h3");
+    let block = near && near !== body && body.contains(near) ? near : at;
+    if (block !== near) { while (block && block !== body && block.parentElement !== body) block = block.parentElement; }
+    const ul = document.createElement("ul"); ul.className = "checklist";
+    const li = document.createElement("li");
+    if (block && block !== body && block.textContent.trim()) { li.append(...block.childNodes); } else li.innerHTML = "<br>";
+    ul.appendChild(li);
+    if (block && block !== body) block.replaceWith(ul); else body.appendChild(ul);
+    const r = document.createRange(); r.selectNodeContents(li); r.collapse(false);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+  // checklist: tapping the box at the start of an item ticks it
+  body.addEventListener("click", (e) => {
+    const li = e.target.closest && e.target.closest("ul.checklist > li");
+    if (li && e.clientX - li.getBoundingClientRect().left < 28) { li.classList.toggle("done"); store(); }
+  });
+  el.querySelectorAll("[data-fmt]").forEach((b) => {
+    b.addEventListener("mousedown", (e) => e.preventDefault()); // keep the text selection while tapping a tool
+    b.addEventListener("click", () => {
+      body.focus();
+      const k = b.dataset.fmt;
+      if (/^h[123]$|^p$/.test(k)) document.execCommand("formatBlock", false, k);
+      else if (k === "ul" || k === "ol" || k === "check") {
+        const wantCheck = k === "check";
+        const sel = window.getSelection(), at = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+        const list = at && at.closest("ul,ol");
+        const same = list && body.contains(list) && (k === "ol" ? list.tagName === "OL" : list.tagName === "UL" && list.classList.contains("checklist") === wantCheck);
+        if (list && body.contains(list) && !same && list.tagName === (k === "ol" ? "OL" : "UL")) list.classList.toggle("checklist", wantCheck);
+        else if (wantCheck && !same) startChecklist(at);
+        else { document.execCommand(k === "ol" ? "insertOrderedList" : "insertUnorderedList"); unwrapLists(); }
+      }
+      else document.execCommand(k);
+      store();
+    });
+  });
+  el.querySelector(".ne-folder").addEventListener("change", (e) => { n.folder = e.target.value; n.t = Date.now(); save(); });
+  const close = () => {
+    store();
+    // a note left empty isn't kept
+    if (body.textContent.trim() === "") {
+      if (existed) { n.deleted = true; n.html = ""; n.t = Date.now(); } else S.notes = S.notes.filter((x) => x !== n);
+      save();
+    }
+    el.remove(); document.body.style.overflow = "";
+    rerenderNotes();
+  };
+  el.querySelectorAll("[data-ne-close]").forEach((b) => b.addEventListener("click", close));
+  el.querySelector("[data-ne-delete]").addEventListener("click", () => {
+    if (!confirm("Delete this note?")) return;
+    clearTimeout(timer);
+    n.deleted = true; n.html = ""; n.t = Date.now(); save();
+    el.remove(); document.body.style.overflow = "";
+    rerenderNotes();
+  });
+  if (isNew) { body.focus(); const r = document.createRange(); r.selectNodeContents(body.firstChild); r.collapse(true); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
 }
 async function flipTexts(rerender) {
   if (!S.textsOn && "Notification" in window && Notification.permission === "default") {
@@ -540,11 +843,12 @@ function renderSetup() {
     <h1>Setup</h1>
     <div class="sub">Everything about your arc, in one place.</div>
     <h2>Your habits</h2>
-    <div class="card">
-      ${S.habits.map((h, i) => `<div class="hab-edit"><input type="text" data-habit="${i}" value="${escapeHtml(h.name)}" maxlength="60" placeholder="Name this habit"><span class="pill" style="background:${TAGS[h.tag].color}22;color:${TAGS[h.tag].color}">${TAGS[h.tag].label}</span></div>`).join("")}
-      ${S.habits.length < 6 ? `<button class="btn ghost" id="addHabit">+ Add a habit</button>` : ""}
-      <button class="btn" id="saveHabits">Save habits</button>
+    <p class="gal-sub">Your non-negotiable is the one thing you do every day, no matter what. The rest run on the schedule you set here.</p>
+    <div id="habitCards">
+      ${S.habits.map((h) => habitCardHTML(h)).join("")}
     </div>
+    <button class="btn ghost" id="addHabit"${S.habits.length >= 6 ? " hidden" : ""}>+ Add a habit</button>
+    <button class="btn" id="saveHabits" style="margin-top:10px">Save habits</button>
     ${group("start", "\u{1F4D6}", "Start here", "How the whole thing works", `
       <p class="guide-lead">Pick your coach, check off your habits every day, and let your rank, XP and character grow from what you actually do.</p>
       <h2>Get started</h2>
@@ -582,23 +886,88 @@ function renderSetup() {
     d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
   document.getElementById("texttoggle-setup").onclick = () => flipTexts(renderSetup);
   document.getElementById("resetdemo").onclick = () => { seedDemo(); toast("Demo data reset"); renderSetup(); };
+  wireSchedFields(document.getElementById("habitCards"));
   document.getElementById("saveHabits").onclick = () => {
-    document.querySelectorAll("[data-habit]").forEach((inp) => {
-      const i = +inp.dataset.habit;
-      if (!S.habits[i]) return;
-      const name = inp.value.trim();
-      S.habits[i].name = name || S.habits[i].name || "New habit";
+    const next = [];
+    document.querySelectorAll("[data-hab-card]").forEach((card) => {
+      const key = card.dataset.habCard;
+      const old = habById(key) || { id: key, tag: "train" };
+      const name = document.getElementById(key + "_habit").value.trim();
+      const remindEl = document.getElementById(key + "_remind");
+      const h = { ...old, name: name || old.name || "New habit", remind: remindEl ? remindEl.value : "" };
+      if (key === "h1") {
+        h.sched = { every: "daily" };
+      } else {
+        const every = document.getElementById(key + "_every").value;
+        const sched = { every };
+        if (every === "week") sched.n = +document.getElementById(key + "_n").value;
+        if (every === "days") {
+          sched.days = [...card.querySelectorAll("[data-sched-day].on")].map((b) => +b.dataset.schedDay).sort();
+          if (!sched.days.length) sched.every = "daily";
+        }
+        h.sched = sched;
+      }
+      next.push(h);
     });
+    next.sort((a, b) => (a.id === "h1" ? -1 : b.id === "h1" ? 1 : 0));
+    S.habits = next;
     save(); toast("Habits saved"); renderSetup();
   };
   const addHabitBtn = document.getElementById("addHabit");
   if (addHabitBtn) addHabitBtn.onclick = () => {
-    S.habits.push({ name: "", tag: "train" });
-    save(); renderSetup();
-    const inputs = document.querySelectorAll("[data-habit]");
-    if (inputs.length) inputs[inputs.length - 1].focus();
+    const id = "h" + Date.now().toString(36);
+    const box = document.getElementById("habitCards");
+    box.insertAdjacentHTML("beforeend", habitCardHTML({ id, name: "", tag: "train", sched: { every: "daily" }, remind: "" }));
+    const card = box.lastElementChild;
+    card.dataset.newHabit = "1";
+    wireSchedFields(card);
+    refreshAddBtn();
+    const inp = document.getElementById(id + "_habit");
+    if (inp) inp.focus();
   };
 }
+function habitCardHTML(h) {
+  const first = h.id === "h1";
+  const s = h.sched || { every: "daily" };
+  const ev = s.every || "daily";
+  const opt = (v, l) => `<option value="${v}"${ev === v ? " selected" : ""}>${l}</option>`;
+  const dayKeys = [1, 2, 3, 4, 5, 6, 0];
+  const sched = first ? "" : `<div class="sched" data-sched="${h.id}">
+    <select id="${h.id}_every" aria-label="How often">${opt("daily", "Every day")}${opt("week", "Times a week")}${opt("days", "On set days")}${opt("bonus", "Bonus (never required)")}</select>
+    <span class="sched-n"${ev === "week" ? "" : " hidden"}><select id="${h.id}_n" aria-label="Times a week">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${(s.n || 3) === n ? " selected" : ""}>${n}\u00d7 a week</option>`).join("")}</select></span>
+    <span class="sched-days"${ev === "days" ? "" : " hidden"}>${dayKeys.map((dw, i) => `<button type="button" class="rem-day${(s.days || []).includes(dw) ? " on" : ""}" data-sched-day="${dw}" aria-pressed="${(s.days || []).includes(dw)}">${"MTWTFSS"[i]}</button>`).join("")}</span>
+  </div>`;
+  const remind = `<div class="hab-remind"><span class="time-box${h.remind ? "" : " is-empty"}"><input type="time" id="${h.id}_remind" value="${h.remind || ""}" aria-label="Reminder time (optional)"><span class="time-ph" aria-hidden="true">00:00</span></span><button type="button" class="linkbtn" data-remind-clear="${h.id}"${h.remind ? "" : " hidden"}>Clear</button></div>`;
+  return `<div class="card hab-card" data-hab-card="${h.id}">
+    <div class="more-head"><label for="${h.id}_habit">${first ? "Your non-negotiable" : "Habit"}</label>${first ? "" : `<button type="button" class="linkbtn danger" data-hab-remove="${h.id}">Remove</button>`}</div>
+    <input type="text" id="${h.id}_habit" value="${escapeHtml(h.name || "")}" maxlength="60" placeholder="Name this habit">
+    ${first ? `<p class="gal-sub" style="margin:6px 0 0">Every day, with a photo as proof.</p>` : sched}
+    <div class="hab-opts">${remind}</div>
+  </div>`;
+}
+function wireSchedFields(root) {
+  root.querySelectorAll("[data-sched]").forEach((box) => {
+    const ev = box.querySelector('select[id$="_every"]');
+    const show = () => { box.querySelector(".sched-n").hidden = ev.value !== "week"; box.querySelector(".sched-days").hidden = ev.value !== "days"; };
+    ev.addEventListener("change", show);
+    box.querySelectorAll("[data-sched-day]").forEach((b) => b.addEventListener("click", () => { b.classList.toggle("on"); b.setAttribute("aria-pressed", b.classList.contains("on")); }));
+  });
+  root.querySelectorAll("[data-hab-remove]").forEach((b) => b.addEventListener("click", () => {
+    const card = b.closest("[data-hab-card]");
+    if (card.dataset.newHabit === "1" || confirm("Remove this habit? Days you already logged keep it.")) { card.remove(); refreshAddBtn(); }
+  }));
+  root.querySelectorAll("[data-remind-clear]").forEach((b) => b.addEventListener("click", () => {
+    const inp = document.getElementById(b.dataset.remindClear + "_remind");
+    if (inp) { inp.value = ""; inp.parentElement.classList.add("is-empty"); }
+    b.hidden = true;
+  }));
+  root.querySelectorAll('input[id$="_remind"]').forEach((inp) => inp.addEventListener("input", () => {
+    const b = document.querySelector('[data-remind-clear="' + inp.id.slice(0, -7) + '"]');
+    if (b) b.hidden = !inp.value;
+    inp.parentElement.classList.toggle("is-empty", !inp.value);
+  }));
+}
+function refreshAddBtn() { const b = document.getElementById("addHabit"); if (b) b.hidden = document.querySelectorAll("[data-hab-card]").length >= 6; }
 function weekDates() {
   const out = []; const d = new Date();
   const dow = (d.getDay() + 6) % 7; /* Monday = 0 */
@@ -712,7 +1081,7 @@ function renderWidget() {
         <div class="week">${week.map((w) => `
           <div class="day ${w.ds === todayStr() ? "today" : ""}">
             <div class="d">${w.label}</div>
-            <div class="dots">${(S.log[w.ds] ? S.habits.map((h, i) => S.log[w.ds][i] ? `<i style="background:${TAGS[h.tag].color}"></i>` : "") : []).join("")}</div>
+            <div class="dots">${(S.log[w.ds] ? S.habits.map((h) => S.log[w.ds][h.id] ? `<i style="background:${TAGS[h.tag].color}"></i>` : "") : []).join("")}</div>
           </div>`).join("")}</div>
       </div>
     </div>
@@ -739,15 +1108,20 @@ function seedDemo() {
   const d = (n) => { const x = new Date(); x.setDate(x.getDate() - n); return todayStr(x); };
   S = {
     onboarded: true, goal: "Get stronger", archetype: "relentless",
-    habits: [HABIT_PRESETS[0], HABIT_PRESETS[3], HABIT_PRESETS[5]],
+    habits: [
+      { id: "h1", name: HABIT_PRESETS[0].name, tag: HABIT_PRESETS[0].tag, sched: { every: "daily" }, remind: "" },
+      { id: "h2", name: HABIT_PRESETS[3].name, tag: HABIT_PRESETS[3].tag, sched: { every: "week", n: 3 }, remind: "" },
+      { id: "h3", name: HABIT_PRESETS[5].name, tag: HABIT_PRESETS[5].tag, sched: { every: "daily" }, remind: "" },
+    ],
+    proofs: {},
     xp: 240,
     log: {
-      [d(6)]: { 0: true, 1: true, 2: true },
-      [d(5)]: { 0: true, 1: true },
-      [d(4)]: { 0: true, 1: true, 2: true },
-      [d(3)]: { 0: true, 1: true, 2: true },
-      [d(2)]: { 1: true },
-      [d(1)]: { 0: true, 1: true, 2: true },
+      [d(6)]: { h1: true, h2: true, h3: true },
+      [d(5)]: { h1: true, h2: true },
+      [d(4)]: { h1: true, h2: true, h3: true },
+      [d(3)]: { h1: true, h2: true, h3: true },
+      [d(2)]: { h2: true },
+      [d(1)]: { h1: true, h2: true, h3: true },
     },
     chat: [
       { who: "coach", text: COACHES.relentless.intro, t: Date.now() - 86400000 * 3 },
@@ -760,8 +1134,9 @@ function seedDemo() {
       { t: Date.now() - 86400000 * 7, went: "Mornings before work stuck. Three full clears.", advice: "Evenings fell apart. Move reading to lunch.", adjust: "Keep the gym at 6 AM, swap the reading slot." },
     ],
     notes: [
-      { id: "n1", text: "Morning routine idea: gym bag packed the night before. Fewer excuses at 6 AM.", t: Date.now() - 86400000 * 2 },
+      { id: "n1", folder: "", html: "<h1>Morning routine idea</h1><p>Gym bag packed the night before. Fewer excuses at 6 AM.</p><ul><li>Shoes by the door</li><li>Pre-workout in the car</li></ul>", t: Date.now() - 86400000 * 2 },
     ],
+    noteFolders: [],
   };
   save();
 }
