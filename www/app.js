@@ -461,15 +461,64 @@ function renderHome() {
     renderHome();
   }));
   document.getElementById("widgetbtn").onclick = () => go("widget");
-  document.getElementById("texttoggle").onclick = async () => {
-    if (!S.textsOn && "Notification" in window && Notification.permission === "default") {
-      try { await Notification.requestPermission(); } catch (e) {}
-    }
-    S.textsOn = !S.textsOn;
-    save();
-    if (S.textsOn) setTimeout(() => pushCoachMsg(pick(coach().daily)), 800);
-    renderHome();
-  };
+  document.getElementById("texttoggle").onclick = () => flipTexts(renderHome);
+}
+async function flipTexts(rerender) {
+  if (!S.textsOn && "Notification" in window && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch (e) {}
+  }
+  S.textsOn = !S.textsOn;
+  save();
+  if (S.textsOn) setTimeout(() => pushCoachMsg(pick(coach().daily)), 800);
+  rerender();
+}
+/* ----- setup ----- */
+const setupOpen = new Set(); /* which folded Setup groups are open, kept across redraws */
+function renderSetup() {
+  setTabs("setup");
+  const group = (key, icon, title, hint, body) =>
+    `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon">${icon}</span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
+  const more = (title, body) => `<details class="guide-more"><summary>${title}</summary><p>${body}</p></details>`;
+  screen.innerHTML = `
+    <h1>Setup</h1>
+    <div class="sub">Everything about your arc, in one place.</div>
+    ${group("start", "\u{1F4D6}", "Start here", "How the whole thing works", `
+      <p class="guide-lead">Pick your coach, check off your habits every day, and let your rank, XP and character grow from what you actually do.</p>
+      <h2>Get started</h2>
+      <ol>
+        <li><b>Pick your coach</b><p>On <b>Roster</b>. Each coach has their own voice, ranks and quotes.</p></li>
+        <li><b>Check off today's habits</b><p>On <b>Progress</b>, under Today's habits.</p></li>
+        <li><b>Keep your streak</b><p>Clear everything due before the day ends.</p></li>
+      </ol>
+      <h2>Every day</h2>
+      <ol>
+        <li>Tap each habit you did on <b>Progress</b>.</li>
+        <li>Earn XP for every check-off.</li>
+        <li>Clear them all to keep your streak alive.</li>
+      </ol>
+      <h2>How it works</h2>
+      ${more("Ranks", "Full-clear days move you up your coach's ranks. The ring on Progress shows how close you are to the next one.")}
+      ${more("XP and levels", "Every check-off earns XP. The XP bar on Progress fills as you go.")}
+      ${more("Your character", "Discipline, Consistency, Courage and Focus grow from what you do, not what you plan.")}
+      ${more("Your coach", "Your coach texts you in their own voice on Chat and reacts when you check in. Switch coaches any time on Roster.")}
+    `)}
+    ${group("reminders", "\u{1F514}", "Coach check-ins", "Texts from your coach", `
+      <div class="set-row">
+        <div class="txt">Coach check-ins
+          <small>Your coach texts you in their own voice. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. Timed sends need the native app; this shows the feel.</small>
+        </div>
+        <button class="toggle ${S.textsOn ? "on" : ""}" id="texttoggle-setup" aria-label="toggle texts"><i></i></button>
+      </div>
+    `)}
+    ${group("more", "\u2699\uFE0F", "More", "Start the demo over", `
+      <p>This prototype runs on demo data stored on this device.</p>
+      <button class="btn ghost" id="resetdemo">Reset demo data</button>
+    `)}
+  `;
+  document.querySelectorAll("#screen details.set-group").forEach((d) =>
+    d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
+  document.getElementById("texttoggle-setup").onclick = () => flipTexts(renderSetup);
+  document.getElementById("resetdemo").onclick = () => { seedDemo(); toast("Demo data reset"); renderSetup(); };
 }
 function weekDates() {
   const out = []; const d = new Date();
@@ -601,6 +650,7 @@ function route() {
   if (r === "reveal") return renderReveal();
   if (r === "chat") return renderChat();
   if (r === "roster") return renderRoster();
+  if (r === "setup") return renderSetup();
   if (r === "widget") return renderWidget();
   return renderHome();
 }
