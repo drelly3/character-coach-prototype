@@ -449,3 +449,13 @@ header.top .heart { color: var(--gold); display: flex; align-items: center; padd
 header.top .heart:hover { opacity: 1; }
 header.top .heart + .headline-badge { margin-left: 0; }
 header.top .heart { margin-left: auto; }
+/* support sheet (in-app donation pop-up) */
+.support-sheet .sup-body { flex: 1; overflow-y: auto; padding: 26px 20px 40px; text-align: center; }
+.sup-heart { color: var(--gold); display: flex; justify-content: center; margin-bottom: 8px; }
+.support-sheet h1 { margin-bottom: 6px; }
+.sup-amounts { display: flex; gap: 8px; justify-content: center; margin: 18px 0 12px; }
+.sup-chip { appearance: none; background: var(--card); border: 1px solid var(--border); border-radius: 999px; color: var(--text); font: 600 14px var(--font-body); padding: 9px 18px; cursor: pointer; }
+.sup-chip.sel { border-color: var(--gold); color: var(--gold); }
+.sup-custom { width: 100%; box-sizing: border-box; background: var(--card2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: 16px var(--font-body); padding: 12px; margin-bottom: 12px; text-align: center; }
+.sup-custom:focus { outline: none; border-color: var(--accent); }
+.sup-note { font-size: 12px; margin-top: 12px; }
