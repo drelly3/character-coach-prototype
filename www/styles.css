@@ -437,3 +437,10 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .tier-buy .btn:disabled { font-size:11.5px; }
 .rcard.pick { border-color:var(--gold); cursor:pointer; }
 .rcard.pick .u { color:var(--gold); }
+
+/* ---------- access gate ---------- */
+.gate { max-width: 340px; margin: 48px auto 0; text-align: center; }
+.gate h1 { margin-bottom: 6px; }
+.gate input { width: 100%; box-sizing: border-box; background: var(--card2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: 16px var(--font-body); letter-spacing: 1px; text-align: center; padding: 12px; margin-top: 16px; }
+.gate input:focus { outline: none; border-color: var(--accent); }
+.gate-msg { color: #ff5d5d; min-height: 20px; margin-top: 10px; font-size: 13px; }
