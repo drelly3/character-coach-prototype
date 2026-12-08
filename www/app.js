@@ -1294,6 +1294,12 @@ if (planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
   save();
   if (params.get("unlocked")) setTimeout(() => toast("Purchase confirmed - your coaches are unlocked"), 600);
 }
+/* top-bar heart: same donation link as the Home card, single source in PAYMENTS.donate */
+const supportLink = document.getElementById("supportLink");
+if (supportLink) {
+  if (PAYMENTS.donate && PAYMENTS.donate.checkoutUrl) supportLink.href = PAYMENTS.donate.checkoutUrl;
+  else supportLink.style.display = "none";
+}
 checkMiss();
 window.addEventListener("hashchange", route);
 route();
