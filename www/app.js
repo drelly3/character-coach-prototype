@@ -153,7 +153,7 @@ const PAYMENTS = {
      from the return URL and flips the plan. Real enforcement needs accounts
      and a server check - that is the next build step after pricing. */
   returnBase: location.origin + location.pathname,
-  /* Support button: the existing "Support this anime business" pay-what-you-want
+  /* Support button: the existing "Support The Anime Mindset" pay-what-you-want
      Payment Link (Stripe account: Kaminari). Donation only - the app itself is free. */
   donate: { label: "Support the app", checkoutUrl: "https://donate.stripe.com/3cI9AUgvB83t6MZ5dS3oA00" },
 };
@@ -702,11 +702,11 @@ function openSupport() {
   if (!d || !d.checkoutUrl || document.querySelector(".support-sheet")) return;
   const el = document.createElement("div");
   el.className = "note-editor support-sheet";
-  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Support this anime business");
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Support The Anime Mindset");
   el.innerHTML = `<div class="ne-bar"><button type="button" class="ne-back" data-sup-close>\u2039 Back</button></div>
     <div class="sup-body">
       <div class="sup-heart"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.4-4.9-9.5-9.4A5.3 5.3 0 0 1 12 6.6a5.3 5.3 0 0 1 9.5 4.5c-2.1 4.5-9.5 9.4-9.5 9.4z"/></svg></div>
-      <h1>Support this anime business</h1>
+      <h1>Support The Anime Mindset</h1>
       <p class="gal-sub">The app is free and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</p>
       <div class="sup-amounts">
         <button type="button" class="sup-chip" data-amt="3">$3</button>
