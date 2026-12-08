@@ -305,6 +305,10 @@ function avatarHTML(c, size, silhouette) {
   if (silhouette) {
     return `<div class="avatar ${size} silhouette" style="width:${size === "md" ? 52 : 64}px;height:${size === "md" ? 52 : 64}px">?</div>`;
   }
+  if (!c.img) {
+    /* roster characters have no art yet: colored initial in the same circle style */
+    return `<div class="avatar ${size}" style="background:linear-gradient(135deg,${c.c1},${c.c2})">${(c.name || "?")[0]}<span class="ph">PLACEHOLDER</span></div>`;
+  }
   return `<div class="avatar ${size}"><img src="${c.img}" alt="${c.name}"><span class="ph">PLACEHOLDER</span></div>`;
 }
 function go(route) { location.hash = "#/" + route; }
