@@ -133,6 +133,34 @@ const ROSTER = [
   { id: "s2", rank: "S", name: "???",  c1: "#7c5cff", c2: "#121826", unlock: { type: "paid", label: "Paid unlock" } },
 ];
 
+/* ---------------- payments: Stripe-ready, nothing live yet ----------------
+   The whole upgrade flow reads from this one block. On pricing day: set each
+   priceCents and paste the product's Stripe Payment Link into checkoutUrl.
+   Until then the sheet shows "Price lands this week" and checkout stays off,
+   so no money can move. One-time or subscription both work: Payment Links
+   only need a URL here, no code changes. */
+const PAYMENTS = {
+  currency: "usd",
+  products: [
+    { id: "c5",        name: "5 coach pack",   blurb: "Unlock 5 more coaches, your pick.",   coaches: 5,        priceCents: null, checkoutUrl: null },
+    { id: "c10",       name: "10 coach pack",  blurb: "Unlock 10 more coaches, your pick.",  coaches: 10,       priceCents: null, checkoutUrl: null },
+    { id: "c20",       name: "20 coach pack",  blurb: "Unlock 20 more coaches, your pick.",  coaches: 20,       priceCents: null, checkoutUrl: null },
+    { id: "unlimited", name: "Every coach",    blurb: "All current coaches and future ones.", coaches: Infinity, priceCents: null, checkoutUrl: null },
+  ],
+  /* Stripe sends buyers back here after checkout; the app reads ?unlocked=<id>
+     from the return URL and flips the plan. Real enforcement needs accounts
+     and a server check - that is the next build step after pricing. */
+  returnBase: location.origin + location.pathname,
+};
+function planProduct() { return PAYMENTS.products.find((p) => p.id === (S.plan && S.plan.tier)); }
+function planSlots() { const p = planProduct(); return p ? p.coaches : 0; }
+function slotsUsed() { return ((S.plan && S.plan.unlocks) || []).length; }
+function slotsLeft() { const t = planSlots(); return t === Infinity ? Infinity : Math.max(0, t - slotsUsed()); }
+function priceText(p) {
+  if (p.priceCents == null) return "Price lands this week";
+  return "$" + (p.priceCents / 100).toFixed(2);
+}
+
 /* ---------------- state ---------------- */
 const KEY = "cc-state-v1";
 let S = load();
@@ -146,6 +174,7 @@ function fresh() {
     proofs: {}, /* "2026-12-05": dataURL of the non-negotiable's photo */
     chat: [], unread: 0, missedNotedFor: null, textsOn: false,
     weekly: [], notes: [], noteFolders: [],
+    plan: { tier: "free", unlocks: [] }, /* tier: free | c5 | c10 | c20 | unlimited */
   };
 }
 /* One-time upgrade: habits used to be keyed by position in the log. Give each a stable id
@@ -173,6 +202,8 @@ function migrate() {
       : n);
     changed = true;
   }
+  if (!S.plan || !S.plan.tier) { S.plan = { tier: "free", unlocks: [] }; changed = true; }
+  if (!S.plan.unlocks) { S.plan.unlocks = []; changed = true; }
   if (changed) save();
 }
 migrate();
@@ -1039,9 +1070,15 @@ function coachReply(text) {
 function renderRoster() {
   setTabs("roster");
   const ranks = ["S", "A", "B", "C"];
+  const unlocked = (S.plan && S.plan.unlocks) || [];
+  const paidLabel = (x) => {
+    if (unlocked.includes(x.id)) return { cls: " owned", icon: "", text: "Unlocked", sil: false };
+    if (slotsLeft() > 0) return { cls: " pick", icon: "&#128275; ", text: slotsLeft() === Infinity ? "Tap to unlock" : `Tap to unlock \u00b7 ${slotsLeft()} left`, sil: true };
+    return { cls: "", icon: "&#128274; ", text: x.unlock.label, sil: true };
+  };
   screen.innerHTML = `
     <h1>Roster</h1>
-    <p class="sub">New coaches unlock as you earn them - or as paid upgrades later. Locked silhouettes keep the mystery. All placeholder characters.</p>
+    <p class="sub">New coaches unlock as you earn them - or as paid upgrades. Locked silhouettes keep the mystery. All placeholder characters.</p>
     ${ranks.map((r) => {
       const cards = ROSTER.filter((x) => x.rank === r);
       if (!cards.length) return "";
@@ -1049,18 +1086,59 @@ function renderRoster() {
         if (x.id === "starter") {
           return `<div class="rcard owned">${avatarHTML(coach(), "md")}<div class="n">${coach().name}</div><div class="u">Your coach</div></div>`;
         }
+        if (x.unlock.type === "paid") {
+          const p = paidLabel(x);
+          return `<div class="rcard${p.cls}" data-id="${x.id}" data-paid="1">
+            ${avatarHTML(x, "md", p.sil)}
+            <div class="n">${p.sil ? x.name : x.name}</div>
+            <div class="u">${p.icon}${p.text}</div>
+          </div>`;
+        }
         return `<div class="rcard" data-id="${x.id}">
           ${avatarHTML(x, "md", true)}
           <div class="n">${x.name === "???" ? "???" : x.name}</div>
-          <div class="u">${x.unlock.type === "paid" ? "&#128274; " : "&#11088; "}${x.unlock.label}</div>
+          <div class="u">&#11088; ${x.unlock.label}</div>
         </div>`;
       }).join("")}</div>`;
-    }).join("")}`;
+    }).join("")}
+    <button class="btn ghost" id="openUpgrade" style="margin-top:4px">Unlock more coaches</button>`;
+  document.getElementById("openUpgrade").onclick = () => openUpgrade();
   document.querySelectorAll(".rcard[data-id]").forEach((el) => (el.onclick = () => {
     const x = ROSTER.find((r) => r.id === el.dataset.id);
-    if (x.unlock.type === "paid") toast("Paid unlocks come later - no checkout in this prototype.");
-    else toast(`Locked. Earn it: ${x.unlock.label}.`);
+    if (x.unlock.type !== "paid") { toast(`Locked. Earn it: ${x.unlock.label}.`); return; }
+    if (unlocked.includes(x.id)) { toast(`${x.name} is on your roster.`); return; }
+    if (slotsLeft() > 0) {
+      if (confirm(`Unlock ${x.name}? ${slotsLeft() === Infinity ? "Your plan covers every coach." : `You have ${slotsLeft()} unlocks left.`}`)) {
+        S.plan.unlocks.push(x.id);
+        save(); toast(`${x.name} unlocked`); renderRoster();
+      }
+      return;
+    }
+    openUpgrade();
   }));
+}
+/* The upgrade sheet: one overlay, every tier, prices and checkout plug in from PAYMENTS. */
+function openUpgrade() {
+  const el = document.createElement("div");
+  el.className = "note-editor upgrade-sheet";
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Unlock more coaches");
+  el.innerHTML = `<div class="ne-bar"><button type="button" class="ne-back" data-up-close>\u2039 Roster</button><button type="button" class="ne-done" data-up-close>Done</button></div>
+    <div class="up-body">
+      <h1>Unlock more coaches</h1>
+      <p class="gal-sub">One purchase per pack, yours to keep. Checkout runs on Stripe - prices and checkout links plug in the moment they are set, so nothing below can charge you yet.</p>
+      ${PAYMENTS.products.map((p) => `
+        <div class="tier-row${S.plan && S.plan.tier === p.id ? " current" : ""}">
+          <div class="tier-txt"><b>${p.name}</b><span>${p.blurb}</span></div>
+          <div class="tier-buy"><div class="tier-price">${priceText(p)}</div>
+          ${p.checkoutUrl
+            ? `<a class="btn" href="${p.checkoutUrl}" target="_blank" rel="noopener">Checkout</a>`
+            : `<button type="button" class="btn ghost" disabled>Checkout connects this week</button>`}</div>
+        </div>`).join("")}
+      <p class="gal-sub" style="margin-top:12px">Already bought on another device? Restoring purchases needs accounts, which land with the web-app backend.</p>
+    </div>`;
+  document.getElementById("app").appendChild(el);
+  document.body.style.overflow = "hidden";
+  el.querySelectorAll("[data-up-close]").forEach((b) => b.onclick = () => { el.remove(); document.body.style.overflow = ""; renderRoster(); });
 }
 
 /* ----- widget preview ----- */
@@ -1137,6 +1215,7 @@ function seedDemo() {
       { id: "n1", folder: "", html: "<h1>Morning routine idea</h1><p>Gym bag packed the night before. Fewer excuses at 6 AM.</p><ul><li>Shoes by the door</li><li>Pre-workout in the car</li></ul>", t: Date.now() - 86400000 * 2 },
     ],
     noteFolders: [],
+    plan: { tier: "free", unlocks: [] },
   };
   save();
 }
@@ -1144,6 +1223,13 @@ function seedDemo() {
 const params = new URLSearchParams(location.search);
 if (params.get("demo")) seedDemo();
 if (params.get("reset")) { S = fresh(); save(); }
+/* plan previews: ?plan=c10 demos a tier; ?unlocked=c10 is the URL Stripe returns buyers to after checkout */
+const planParam = params.get("plan") || params.get("unlocked");
+if (planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
+  S.plan = { tier: planParam, unlocks: (S.plan && S.plan.unlocks) || [] };
+  save();
+  if (params.get("unlocked")) setTimeout(() => toast("Purchase confirmed - your coaches are unlocked"), 600);
+}
 checkMiss();
 window.addEventListener("hashchange", route);
 route();
