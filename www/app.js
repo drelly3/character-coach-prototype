@@ -635,12 +635,9 @@ function supportHTML() {
   const d = PAYMENTS.donate;
   if (!d || !d.checkoutUrl) return "";
   return `<div class="card">
-    <div class="set-row">
-      <div class="txt">Enjoying the app?
-        <small>It's free, and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</small>
-      </div>
-      <a class="btn ghost" href="${d.checkoutUrl}" target="_blank" rel="noopener">${d.label}</a>
-    </div>
+    <h2 style="margin-top:0">Enjoying the app?</h2>
+    <p class="gal-sub">It's free, and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</p>
+    <a class="btn ghost" style="display:block;text-align:center;margin-top:8px" href="${d.checkoutUrl}" target="_blank" rel="noopener">${d.label}</a>
   </div>`;
 }
 
