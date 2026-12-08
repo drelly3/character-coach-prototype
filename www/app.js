@@ -155,6 +155,13 @@ const PAYMENTS = {
   returnBase: location.origin + location.pathname,
   /* Support button: the existing "Support The Anime Mindset" pay-what-you-want
      Payment Link (Stripe account: Kaminari). Donation only - the app itself is free. */
+  /* In-app card form (Stripe Payment Element). Stays off until intentUrl points at the
+     server piece (server/donate-intent.js) on animemindset.com; until then the sheet
+     falls back to the Stripe page. Test publishable key only - safe to be public. */
+  embedded: {
+    publishableKey: "pk_test_51RfvhKL5x6LvpbjB4scvo7xGjsVrkT0AVcMm19MEl1HmUYzxGixMIdIKNN1tVpmSx8ASlNERioX4FYEVgHTEgkjP00HeiciG3m",
+    intentUrl: null, // e.g. "/api/donate-intent" once deployed (needs his OK)
+  },
   donate: { label: "Support the app", checkoutUrl: "https://donate.stripe.com/3cI9AUgvB83t6MZ5dS3oA00" },
 };
 function planProduct() { return PAYMENTS.products.find((p) => p.id === (S.plan && S.plan.tier)); }
@@ -736,7 +743,30 @@ function openSupport() {
     sync();
   });
   customInput.oninput = sync;
-  go.onclick = () => window.open(d.checkoutUrl, "_blank", "noopener");
+  go.onclick = async () => {
+    const E = PAYMENTS.embedded;
+    const v = custom ? (parseFloat(customInput.value) || 0) : amt;
+    if (!E || !E.intentUrl || !(v >= 1)) { window.open(d.checkoutUrl, "_blank", "noopener"); return; }
+    go.disabled = true; go.textContent = "Loading...";
+    try {
+      if (!window.Stripe) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "https://js.stripe.com/v3/"; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+      const r = await fetch(E.intentUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: v }) });
+      const { clientSecret } = await r.json();
+      if (!clientSecret) throw new Error("no secret");
+      const stripe = window.Stripe(E.publishableKey);
+      const els = stripe.elements({ clientSecret, appearance: { theme: "night", variables: { colorPrimary: "#FFC857", colorBackground: "#1D2638", colorText: "#F4F7FB", borderRadius: "6px", fontFamily: "inherit" } } });
+      const box = document.createElement("div"); box.id = "supPay"; box.style.margin = "14px 0";
+      el.querySelector(".sup-amounts").after(box);
+      els.create("payment").mount(box);
+      go.disabled = false; go.textContent = `Pay $${v % 1 ? v.toFixed(2) : v}`;
+      go.onclick = async () => {
+        go.disabled = true; go.textContent = "Processing...";
+        const res = await stripe.confirmPayment({ elements: els, redirect: "if_required", confirmParams: { return_url: location.href } });
+        if (res.error) { go.disabled = false; go.textContent = "Try again"; toast(res.error.message || "Payment failed"); }
+        else { el.remove(); document.body.style.overflow = ""; toast("Thank you for supporting The Anime Mindset"); }
+      };
+    } catch (e) { window.open(d.checkoutUrl, "_blank", "noopener"); go.disabled = false; sync(); }
+  };
   el.querySelectorAll("[data-sup-close]").forEach((b) => b.onclick = () => { el.remove(); document.body.style.overflow = ""; });
 }
 
