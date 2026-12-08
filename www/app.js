@@ -166,6 +166,23 @@ function priceText(p) {
   return "$" + (p.priceCents / 100).toFixed(2);
 }
 
+/* ---------------- access keys: same idea as the Arc Tracker beta gate ----------------
+   Prototype version: the key list lives in this file, so it only proves the flow. On the
+   real site the check moves server-side (a Worker, like /api/arc-verify), so removing a
+   key there genuinely locks people out. Invite links carry the key as ?key=XXXX. */
+const ACCESS = {
+  storageKey: "cc-access-key",
+  keys: ["MIND-7K2Q-9XTD-4HPL"], /* prototype keys; add or remove to grant or revoke */
+  sample: "MIND-7K2Q-9XTD-4HPL", /* shown on the gate everywhere except the live domain */
+  isLive: /(^|\.)animemindset\.com$/.test(location.hostname),
+};
+function hasAccess() {
+  try {
+    const k = localStorage.getItem(ACCESS.storageKey);
+    return !!k && ACCESS.keys.indexOf(String(k).toUpperCase()) !== -1;
+  } catch (e) { return false; }
+}
+
 /* ---------------- state ---------------- */
 const KEY = "cc-state-v1";
 let S = load();
@@ -338,6 +355,37 @@ function toast(msg) {
 
 /* ----- onboarding ----- */
 let ob = { step: 0, goal: null, habits: [], answers: [] };
+/* The key gate: first thing seen until a key checks out, exactly like the Arc beta. */
+function renderGate() {
+  tabbar.classList.add("hidden");
+  document.getElementById("headerBadge").textContent = "Locked";
+  screen.innerHTML = `
+    <div class="gate">
+      <h1>Enter your access key</h1>
+      <p class="sub">This beta opens with a key. Your key came with your invite.</p>
+      <form id="gateForm">
+        <input id="gateKey" type="text" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+        <button class="btn" type="submit" style="width:100%;margin-top:10px">Unlock</button>
+      </form>
+      <p class="gate-msg" id="gateMsg"></p>
+      ${ACCESS.isLive ? "" : `<p class="gal-sub" style="margin-top:14px">Prototype preview: the sample key <b>${ACCESS.sample}</b> opens it here. It does nothing on the live site.</p>`}
+    </div>`;
+  const form = document.getElementById("gateForm"), input = document.getElementById("gateKey"), msg = document.getElementById("gateMsg");
+  input.focus();
+  input.oninput = () => { msg.textContent = ""; };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const k = input.value.trim().toUpperCase();
+    if (!k) { msg.textContent = "Enter your access key first."; return; }
+    if (ACCESS.keys.indexOf(k) !== -1) {
+      try { localStorage.setItem(ACCESS.storageKey, k); } catch (err) {}
+      route();
+    } else {
+      msg.textContent = "That key isn't valid. Check it and try again.";
+    }
+  };
+}
+
 function renderOnboarding() {
   setHeader();
   tabbar.classList.add("hidden");
@@ -1177,6 +1225,7 @@ function renderWidget() {
 /* ---------------- router ---------------- */
 function route() {
   const r = (location.hash || "#/home").replace("#/", "");
+  if (!params.get("demo") && !hasAccess()) return renderGate();
   if (!S.onboarded && r !== "onboarding") return renderOnboarding();
   if (r === "onboarding") return renderOnboarding();
   if (r === "reveal") return renderReveal();
@@ -1227,6 +1276,15 @@ function seedDemo() {
 }
 
 const params = new URLSearchParams(location.search);
+const inviteKey = params.get("key");
+if (inviteKey) {
+  if (ACCESS.keys.indexOf(inviteKey.trim().toUpperCase()) !== -1) {
+    try { localStorage.setItem(ACCESS.storageKey, inviteKey.trim().toUpperCase()); } catch (e) {}
+  }
+  params.delete("key");
+  const rest = params.toString();
+  history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+}
 if (params.get("demo")) seedDemo();
 if (params.get("reset")) { S = fresh(); save(); }
 /* plan previews: ?plan=c10 demos a tier; ?unlocked=c10 is the URL Stripe returns buyers to after checkout */
