@@ -153,7 +153,7 @@ const PAYMENTS = {
      from the return URL and flips the plan. Real enforcement needs accounts
      and a server check - that is the next build step after pricing. */
   returnBase: location.origin + location.pathname,
-  /* Support button: the existing "Support My Anime Newsletter" pay-what-you-want
+  /* Support button: the existing "Support this anime business" pay-what-you-want
      Payment Link (Stripe account: Kaminari). Donation only - the app itself is free. */
   donate: { label: "Support the app", checkoutUrl: "https://donate.stripe.com/3cI9AUgvB83t6MZ5dS3oA00" },
 };
@@ -689,8 +689,55 @@ function supportHTML() {
   return `<div class="card">
     <h2 style="margin-top:0">Enjoying the app?</h2>
     <p class="gal-sub">It's free, and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</p>
-    <a class="btn ghost" style="display:block;text-align:center;margin-top:8px" href="${d.checkoutUrl}" target="_blank" rel="noopener">${d.label}</a>
+    <button type="button" class="btn ghost" style="display:block;text-align:center;margin-top:8px" data-open-support>${d.label}</button>
   </div>`;
+}
+
+/* Support sheet: an in-app, app-styled pop-up for donations, opened from the top-bar
+   heart and the Home card. The last step still opens the existing secure Stripe page;
+   a card form that stays inside the app needs Stripe's embedded button or the server
+   checkout that lands with the move to animemindset.com. */
+function openSupport() {
+  const d = PAYMENTS.donate;
+  if (!d || !d.checkoutUrl || document.querySelector(".support-sheet")) return;
+  const el = document.createElement("div");
+  el.className = "note-editor support-sheet";
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Support this anime business");
+  el.innerHTML = `<div class="ne-bar"><button type="button" class="ne-back" data-sup-close>\u2039 Back</button></div>
+    <div class="sup-body">
+      <div class="sup-heart"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.4-4.9-9.5-9.4A5.3 5.3 0 0 1 12 6.6a5.3 5.3 0 0 1 9.5 4.5c-2.1 4.5-9.5 9.4-9.5 9.4z"/></svg></div>
+      <h1>Support this anime business</h1>
+      <p class="gal-sub">The app is free and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</p>
+      <div class="sup-amounts">
+        <button type="button" class="sup-chip" data-amt="3">$3</button>
+        <button type="button" class="sup-chip sel" data-amt="5">$5</button>
+        <button type="button" class="sup-chip" data-amt="10">$10</button>
+        <button type="button" class="sup-chip" data-amt="custom">Custom</button>
+      </div>
+      <input class="sup-custom" id="supCustom" type="number" min="1" step="1" placeholder="Your amount ($)" style="display:none">
+      <button type="button" class="btn" id="supGo">Donate $5</button>
+      <p class="gal-sub sup-note">Secure checkout by Stripe - you confirm the amount on the next page. In the finished app, the card form lives right here inside this pop-up.</p>
+    </div>`;
+  document.getElementById("app").appendChild(el);
+  document.body.style.overflow = "hidden";
+  let amt = 5, custom = false;
+  const go = el.querySelector("#supGo");
+  const customInput = el.querySelector("#supCustom");
+  const sync = () => {
+    const v = custom ? (parseFloat(customInput.value) || 0) : amt;
+    go.textContent = v > 0 ? `Donate $${v % 1 ? v.toFixed(2) : v}` : "Donate";
+  };
+  el.querySelectorAll(".sup-chip").forEach((ch) => ch.onclick = () => {
+    el.querySelectorAll(".sup-chip").forEach((c) => c.classList.remove("sel"));
+    ch.classList.add("sel");
+    custom = ch.dataset.amt === "custom";
+    if (custom) { customInput.style.display = ""; customInput.focus(); }
+    else { customInput.style.display = "none"; amt = parseFloat(ch.dataset.amt); }
+    sync();
+  });
+  customInput.oninput = sync;
+  go.onclick = () => window.open(d.checkoutUrl, "_blank", "noopener");
+  el.querySelectorAll("[data-sup-close]").forEach((b) => b.onclick = () => { el.remove(); document.body.style.overflow = ""; });
 }
 
 function galleryHTML() {
@@ -1294,12 +1341,17 @@ if (planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
   save();
   if (params.get("unlocked")) setTimeout(() => toast("Purchase confirmed - your coaches are unlocked"), 600);
 }
-/* top-bar heart: same donation link as the Home card, single source in PAYMENTS.donate */
+/* top-bar heart: opens the same in-app support sheet as the Home card,
+   single source in PAYMENTS.donate */
 const supportLink = document.getElementById("supportLink");
 if (supportLink) {
-  if (PAYMENTS.donate && PAYMENTS.donate.checkoutUrl) supportLink.href = PAYMENTS.donate.checkoutUrl;
+  if (PAYMENTS.donate && PAYMENTS.donate.checkoutUrl) supportLink.setAttribute("data-open-support", "");
   else supportLink.style.display = "none";
 }
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-open-support]");
+  if (t) { e.preventDefault(); openSupport(); }
+});
 checkMiss();
 window.addEventListener("hashchange", route);
 route();
