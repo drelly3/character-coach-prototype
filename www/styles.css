@@ -444,3 +444,8 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .gate input { width: 100%; box-sizing: border-box; background: var(--card2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: 16px var(--font-body); letter-spacing: 1px; text-align: center; padding: 12px; margin-top: 16px; }
 .gate input:focus { outline: none; border-color: var(--accent); }
 .gate-msg { color: #ff5d5d; min-height: 20px; margin-top: 10px; font-size: 13px; }
+/* top-bar support heart */
+header.top .heart { color: var(--gold); display: flex; align-items: center; padding: 4px; opacity: 0.9; }
+header.top .heart:hover { opacity: 1; }
+header.top .heart + .headline-badge { margin-left: 0; }
+header.top .heart { margin-left: auto; }
