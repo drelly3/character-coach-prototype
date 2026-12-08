@@ -422,3 +422,18 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .ne-body ul.checklist li.done { color:var(--faint); text-decoration:line-through; }
 
 [hidden] { display: none !important; }
+
+/* ---------- upgrade sheet (Stripe-ready paywall) ---------- */
+.upgrade-sheet .up-body { flex:1; overflow-y:auto; padding:18px 18px 40px; }
+.upgrade-sheet h1 { margin-bottom:6px; }
+.tier-row { display:flex; align-items:center; gap:12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--card); padding:14px 16px; margin-bottom:10px; }
+.tier-row.current { border-color:var(--gold); }
+.tier-txt { flex:1; min-width:0; }
+.tier-txt b { display:block; font-size:15px; }
+.tier-txt span { display:block; font-size:12.5px; color:var(--muted); margin-top:2px; }
+.tier-buy { flex:none; text-align:right; }
+.tier-price { font-size:12px; font-weight:600; color:var(--gold); margin-bottom:6px; }
+.tier-buy .btn { width:auto; padding:8px 16px; font-size:12.5px; text-decoration:none; display:inline-block; }
+.tier-buy .btn:disabled { font-size:11.5px; }
+.rcard.pick { border-color:var(--gold); cursor:pointer; }
+.rcard.pick .u { color:var(--gold); }
