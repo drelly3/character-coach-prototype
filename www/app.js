@@ -125,15 +125,17 @@ const ROSTER = [
   { id: "starter", rank: "C", name: null, unlock: { type: "starter" } },
   { id: "b1", rank: "B", name: "Rin",  c1: "#4da3ff", c2: "#3ddc97", unlock: { type: "earned", label: "3-day streak" } },
   { id: "b2", rank: "B", name: "Theo", c1: "#ff9a3d", c2: "#ff5d5d", unlock: { type: "earned", label: "150 XP" } },
-  { id: "b3", rank: "B", name: "Juno", c1: "#b39dff", c2: "#7c5cff", unlock: { type: "paid", label: "Paid unlock" } },
+  { id: "b3", rank: "B", name: "Juno", c1: "#b39dff", c2: "#7c5cff", unlock: { type: "free", label: "Included" } },
   { id: "a1", rank: "A", name: "Kaze", c1: "#3ddc97", c2: "#121826", unlock: { type: "earned", label: "7-day streak" } },
   { id: "a2", rank: "A", name: "Vera", c1: "#ff5d5d", c2: "#7c5cff", unlock: { type: "earned", label: "500 XP" } },
-  { id: "a3", rank: "A", name: "Oren", c1: "#4da3ff", c2: "#121826", unlock: { type: "paid", label: "Paid unlock" } },
+  { id: "a3", rank: "A", name: "Oren", c1: "#4da3ff", c2: "#121826", unlock: { type: "free", label: "Included" } },
   { id: "s1", rank: "S", name: "???",  c1: "#ffb347", c2: "#ff5d5d", unlock: { type: "earned", label: "30-day streak" } },
-  { id: "s2", rank: "S", name: "???",  c1: "#7c5cff", c2: "#121826", unlock: { type: "paid", label: "Paid unlock" } },
+  { id: "s2", rank: "S", name: "Sen",  c1: "#7c5cff", c2: "#121826", unlock: { type: "free", label: "Included" } },
 ];
 
-/* ---------------- payments: Stripe-ready, nothing live yet ----------------
+/* ---------------- payments: Stripe-ready, parked Dec 8 ----------------
+   Paid upgrade is on hold until further notice: the roster is fully free and
+   nothing in the UI calls this layer. Kept intact so pricing drops back in later.
    The whole upgrade flow reads from this one block. On pricing day: set each
    priceCents and paste the product's Stripe Payment Link into checkoutUrl.
    Until then the sheet shows "Price lands this week" and checkout stays off,
@@ -151,6 +153,9 @@ const PAYMENTS = {
      from the return URL and flips the plan. Real enforcement needs accounts
      and a server check - that is the next build step after pricing. */
   returnBase: location.origin + location.pathname,
+  /* Support button: the existing "Support My Anime Newsletter" pay-what-you-want
+     Payment Link (Stripe account: Kaminari). Donation only - the app itself is free. */
+  donate: { label: "Support the app", checkoutUrl: "https://donate.stripe.com/3cI9AUgvB83t6MZ5dS3oA00" },
 };
 function planProduct() { return PAYMENTS.products.find((p) => p.id === (S.plan && S.plan.tier)); }
 function planSlots() { const p = planProduct(); return p ? p.coaches : 0; }
@@ -539,7 +544,8 @@ function renderHome() {
     </div>
     ${galleryHTML()}
     ${weeklyReviewHTML()}
-    ${notesHTML()}`;
+    ${notesHTML()}
+    ${supportHTML()}`;
   document.querySelectorAll(".habit").forEach((el) => (el.onclick = () => {
     const id = el.dataset.hab;
     S.log[ds] = S.log[ds] || {};
@@ -623,6 +629,21 @@ function addProof(ds, file) {
   };
   reader.readAsDataURL(file);
 }
+/* Small, optional donation card on Home. Points at the pay-what-you-want Stripe
+   link in PAYMENTS.donate; renders only while that URL is set. */
+function supportHTML() {
+  const d = PAYMENTS.donate;
+  if (!d || !d.checkoutUrl) return "";
+  return `<div class="card">
+    <div class="set-row">
+      <div class="txt">Enjoying the app?
+        <small>It's free, and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</small>
+      </div>
+      <a class="btn ghost" href="${d.checkoutUrl}" target="_blank" rel="noopener">${d.label}</a>
+    </div>
+  </div>`;
+}
+
 function galleryHTML() {
   const days = Object.keys(S.log).filter((d) => S.habits.some((h) => S.log[d][h.id])).sort().reverse();
   const tiles = days.map((d) => {
@@ -1070,15 +1091,9 @@ function coachReply(text) {
 function renderRoster() {
   setTabs("roster");
   const ranks = ["S", "A", "B", "C"];
-  const unlocked = (S.plan && S.plan.unlocks) || [];
-  const paidLabel = (x) => {
-    if (unlocked.includes(x.id)) return { cls: " owned", icon: "", text: "Unlocked", sil: false };
-    if (slotsLeft() > 0) return { cls: " pick", icon: "&#128275; ", text: slotsLeft() === Infinity ? "Tap to unlock" : `Tap to unlock \u00b7 ${slotsLeft()} left`, sil: true };
-    return { cls: "", icon: "&#128274; ", text: x.unlock.label, sil: true };
-  };
   screen.innerHTML = `
     <h1>Roster</h1>
-    <p class="sub">New coaches unlock as you earn them - or as paid upgrades. Locked silhouettes keep the mystery. All placeholder characters.</p>
+    <p class="sub">New coaches unlock as you earn them. Locked silhouettes keep the mystery. All placeholder characters.</p>
     ${ranks.map((r) => {
       const cards = ROSTER.filter((x) => x.rank === r);
       if (!cards.length) return "";
@@ -1086,12 +1101,11 @@ function renderRoster() {
         if (x.id === "starter") {
           return `<div class="rcard owned">${avatarHTML(coach(), "md")}<div class="n">${coach().name}</div><div class="u">Your coach</div></div>`;
         }
-        if (x.unlock.type === "paid") {
-          const p = paidLabel(x);
-          return `<div class="rcard${p.cls}" data-id="${x.id}" data-paid="1">
-            ${avatarHTML(x, "md", p.sil)}
-            <div class="n">${p.sil ? x.name : x.name}</div>
-            <div class="u">${p.icon}${p.text}</div>
+        if (x.unlock.type === "free") {
+          return `<div class="rcard owned" data-id="${x.id}">
+            ${avatarHTML(x, "md", false)}
+            <div class="n">${x.name}</div>
+            <div class="u">Included</div>
           </div>`;
         }
         return `<div class="rcard" data-id="${x.id}">
@@ -1101,20 +1115,11 @@ function renderRoster() {
         </div>`;
       }).join("")}</div>`;
     }).join("")}
-    <button class="btn ghost" id="openUpgrade" style="margin-top:4px">Unlock more coaches</button>`;
-  document.getElementById("openUpgrade").onclick = () => openUpgrade();
+`;
   document.querySelectorAll(".rcard[data-id]").forEach((el) => (el.onclick = () => {
     const x = ROSTER.find((r) => r.id === el.dataset.id);
-    if (x.unlock.type !== "paid") { toast(`Locked. Earn it: ${x.unlock.label}.`); return; }
-    if (unlocked.includes(x.id)) { toast(`${x.name} is on your roster.`); return; }
-    if (slotsLeft() > 0) {
-      if (confirm(`Unlock ${x.name}? ${slotsLeft() === Infinity ? "Your plan covers every coach." : `You have ${slotsLeft()} unlocks left.`}`)) {
-        S.plan.unlocks.push(x.id);
-        save(); toast(`${x.name} unlocked`); renderRoster();
-      }
-      return;
-    }
-    openUpgrade();
+    if (x.unlock.type === "earned") { toast(`Locked. Earn it: ${x.unlock.label}.`); return; }
+    toast(`${x.name} is on your roster.`);
   }));
 }
 /* The upgrade sheet: one overlay, every tier, prices and checkout plug in from PAYMENTS. */
