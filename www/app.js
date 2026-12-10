@@ -181,9 +181,14 @@ const ACCESS = {
   storageKey: "cc-access-key",
   keys: ["MIND-7K2Q-9XTD-4HPL"], /* prototype keys; add or remove to grant or revoke */
   sample: "MIND-7K2Q-9XTD-4HPL", /* shown on the gate everywhere except the live domain */
-  isLive: /(^|\.)animemindset\.com$/.test(location.hostname),
+  /* On the real site (anything except the GitHub Pages demo and local files) the Worker
+     checks the key on the server and sends nothing without one, so no key lives in this file. */
+  serverGated: !/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname),
 };
+ACCESS.isLive = ACCESS.serverGated;
+if (ACCESS.serverGated) { ACCESS.keys = []; ACCESS.sample = ""; }
 function hasAccess() {
+  if (ACCESS.serverGated) return true;
   try {
     const k = localStorage.getItem(ACCESS.storageKey);
     return !!k && ACCESS.keys.indexOf(String(k).toUpperCase()) !== -1;
@@ -1302,7 +1307,7 @@ function renderWidget() {
 /* ---------------- router ---------------- */
 function route() {
   const r = (location.hash || "#/home").replace("#/", "");
-  if (!params.get("demo") && !hasAccess()) return renderGate();
+  if (!(params.get("demo") && !ACCESS.serverGated) && !hasAccess()) return renderGate();
   if (!S.onboarded && r !== "onboarding") return renderOnboarding();
   if (r === "onboarding") return renderOnboarding();
   if (r === "reveal") return renderReveal();
@@ -1362,8 +1367,10 @@ if (inviteKey) {
   const rest = params.toString();
   history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
 }
-if (params.get("demo")) seedDemo();
-if (params.get("reset")) { S = fresh(); save(); }
+if (!ACCESS.serverGated) {
+  if (params.get("demo")) seedDemo();
+  if (params.get("reset")) { S = fresh(); save(); }
+}
 /* plan previews: ?plan=c10 demos a tier; ?unlocked=c10 is the URL Stripe returns buyers to after checkout */
 const planParam = params.get("plan") || params.get("unlocked");
 if (planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
