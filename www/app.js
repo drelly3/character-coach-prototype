@@ -49,10 +49,10 @@ const QUIZ = [
 ];
 
 const COACHES = {
-  relentless: {
-    name: "Axel", archetype: "Relentless", c1: "#ff5d5d", c2: "#ff9a3d", img: "assets/coach-axel.png",
+  male: {
+    name: "Coach", c1: "#2BDCFF", c2: "#121826", img: "assets/coach-male.png",
     tagline: "The rival who never lets you quit",
-    why: "You push hardest when something pushes back. Axel is that wall - he keeps your fire aimed at one target.",
+    why: "You push hardest when something pushes back. Your coach is that wall - he keeps your fire aimed at one target.",
     intro: "So you're the one who wants to get stronger. Good. I don't do easy, and neither do you. Show up tomorrow and we'll see what you're made of.",
     daily: [
       "One more day. That's all I ever ask. Show up.",
@@ -72,10 +72,10 @@ const COACHES = {
     ],
     down: "Listen. Everyone who got strong had a day exactly like this one. Feel it, then do one small rep anyway. I'll be here.",
   },
-  prodigy: {
-    name: "Mira", archetype: "Prodigy", c1: "#4da3ff", c2: "#7c5cff", img: "assets/coach-mira.png",
+  female: {
+    name: "Coach", c1: "#2BDCFF", c2: "#121826", img: "assets/coach-female.png",
     tagline: "The strategist ten steps ahead",
-    why: "You improve fastest when the plan is smart, not loud. Mira reads your patterns and keeps you efficient.",
+    why: "You improve fastest when the plan is smart, not loud. Your coach reads your patterns and keeps you efficient.",
     intro: "I ran the numbers on you. High ceiling, inconsistent inputs. That's fixable. Follow the plan and your curve gets steep, fast.",
     daily: [
       "Small inputs, compounding daily. Today's input is waiting.",
@@ -94,29 +94,6 @@ const COACHES = {
       "Your streak reset, but your progress didn't. Resume the protocol today.",
     ],
     down: "Off days are part of every dataset I've ever seen. Shrink the task, not the goal: one rep, one page, one minute. Then log it.",
-  },
-  freespirit: {
-    name: "Puck", archetype: "Free Spirit", c1: "#3ddc97", c2: "#4da3ff", img: "assets/coach-puck.png",
-    tagline: "The friend who makes it a game",
-    why: "You stick with things when they stay fun. Puck turns your habits into a game you actually want to play.",
-    intro: "Hey hey! So we're doing this! Rules are simple: we play every day, we keep score, and I get to be extremely smug when you win. Deal?",
-    daily: [
-      "New day, new side quest. You in?",
-      "The streak is alive! Keep the little guy fed.",
-      "Today's mission is tiny. That's the trick. Go.",
-      "I polished your XP bar this morning. It misses you.",
-      "Fun fact: showing up is 90% of the game. The other 10% is snacks.",
-    ],
-    complete: [
-      "DING! That's XP in the bank.",
-      "You did the thing! I did a little dance.",
-      "Checked off! The streak grows stronger.",
-    ],
-    miss: [
-      "You good? Yesterday got away from you. No guilt - today's quest is still on the board.",
-      "Hey, the streak took one for the team. New one starts today - I'll even count to three for you.",
-    ],
-    down: "Hey, rough days happen to the best players. Here's the cheat code: do the tiniest version of the habit and call it a win. Because it is one.",
   },
 };
 
@@ -203,7 +180,7 @@ function load() {
 }
 function fresh() {
   return {
-    onboarded: false, goal: null, habits: [], archetype: null,
+    onboarded: false, goal: null, habits: [], archetype: null, coachFace: null,
     xp: 0, log: {}, /* "2026-12-05": {habitId: true} */
     proofs: {}, /* "2026-12-05": dataURL of the non-negotiable's photo */
     chat: [], unread: 0, missedNotedFor: null, textsOn: false,
@@ -238,11 +215,12 @@ function migrate() {
   }
   if (!S.plan || !S.plan.tier) { S.plan = { tier: "free", unlocks: [] }; changed = true; }
   if (!S.plan.unlocks) { S.plan.unlocks = []; changed = true; }
+  if (S.coachFace === undefined) { S.coachFace = null; changed = true; }
   if (changed) save();
 }
 migrate();
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
-function coach() { return COACHES[S.archetype] || COACHES.relentless; }
+function coach() { return COACHES[S.coachFace] || COACHES.male; }
 function todayStr(d) { d = d || new Date(); return d.toISOString().slice(0, 10); }
 function yesterdayStr() { const d = new Date(); d.setDate(d.getDate() - 1); return todayStr(d); }
 function streak() {
@@ -338,7 +316,7 @@ function avatarHTML(c, size, silhouette) {
     /* roster characters have no art yet: colored initial in the same circle style */
     return `<div class="avatar ${size}" style="background:linear-gradient(135deg,${c.c1},${c.c2})">${(c.name || "?")[0]}<span class="ph">PLACEHOLDER</span></div>`;
   }
-  return `<div class="avatar ${size}"><img src="${c.img}" alt="${c.name}"><span class="ph">PLACEHOLDER</span></div>`;
+  return `<div class="avatar ${size}"><img src="${c.img}" alt="${c.name}"></div>`;
 }
 function go(route) { location.hash = "#/" + route; }
 function setHeader() {
@@ -366,7 +344,7 @@ function toast(msg) {
 }
 
 /* ----- onboarding ----- */
-let ob = { step: 0, goal: null, habits: [], answers: [] };
+let ob = { step: 0, goal: null, habits: [], coachFace: null, archetype: null };
 /* The key gate: first thing seen until a key checks out, exactly like the Arc beta. */
 function renderGate() {
   tabbar.classList.add("hidden");
@@ -401,7 +379,7 @@ function renderGate() {
 function renderOnboarding() {
   setHeader();
   tabbar.classList.add("hidden");
-  const dots = `<div class="step-dots">${[0, 1, 2].map((i) => `<i class="${ob.step >= i ? "on" : ""}"></i>`).join("")}</div>`;
+  const dots = `<div class="step-dots">${[0, 1, 2, 3].map((i) => `<i class="${ob.step >= i ? "on" : ""}"></i>`).join("")}</div>`;
   if (ob.step === 0) {
     screen.innerHTML = `${dots}
       <h1>What's the quest?</h1>
@@ -424,23 +402,42 @@ function renderOnboarding() {
       renderOnboarding();
     }));
     document.getElementById("next").onclick = () => { ob.step = 2; renderOnboarding(); };
+  } else if (ob.step === 2) {
+    screen.innerHTML = `${dots}
+      <h1>Pick your coach</h1>
+      <p class="sub">Same daily texts and check-ins, your pick of face. You can reset and switch any time.</p>
+      <div class="coach-pick" id="coachPick">
+        <button class="coach-opt ${ob.coachFace === "female" ? "sel" : ""}" data-f="female" type="button">
+          <img src="assets/coach-female.png" alt="Coach">
+          <b>Coach</b>
+          <small>Female</small>
+        </button>
+        <button class="coach-opt ${ob.coachFace === "male" ? "sel" : ""}" data-f="male" type="button">
+          <img src="assets/coach-male.png" alt="Coach">
+          <b>Coach</b>
+          <small>Male</small>
+        </button>
+      </div>
+      <button class="btn" id="next" ${ob.coachFace ? "" : "disabled"}>Continue</button>`;
+    document.querySelectorAll("#coachPick .coach-opt").forEach((b) => (b.onclick = () => { ob.coachFace = b.dataset.f; renderOnboarding(); }));
+    document.getElementById("next").onclick = () => { ob.step = 3; renderOnboarding(); };
   } else {
-    const qi = ob.answers.length;
-    if (qi < QUIZ.length) {
-      const q = QUIZ[qi];
-      screen.innerHTML = `${dots}
-        <h1>Quick quiz</h1>
-        <p class="sub">Question ${qi + 1} of ${QUIZ.length} - this matches you with your coach.</p>
-        <div class="card"><b>${q.q}</b></div>
-        ${q.a.map((a, i) => `<button class="btn ghost" data-i="${i}" style="text-align:left">${a[0]}</button>`).join("")}`;
-      document.querySelectorAll(".btn.ghost").forEach((b) => (b.onclick = () => {
-        ob.answers.push(q.a[+b.dataset.i][1]);
-        renderOnboarding();
-      }));
-    } else {
-      const tally = { relentless: 0, prodigy: 0, freespirit: 0 };
-      ob.answers.forEach((a) => tally[a]++);
-      S.archetype = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0];
+    screen.innerHTML = `${dots}
+      <h1>Choose your archetype</h1>
+      <p class="sub">The path your ranks, titles and growth follow. Each line has its own coaches, a few are listed.</p>
+      <div class="arch-list" id="archList">
+        ${Object.keys(ARCHETYPES).map((k) => { const a = ARCHETYPES[k]; return `
+          <button class="arch-card ${ob.archetype === k ? "sel" : ""}" data-k="${k}" type="button">
+            <b>${a.title}</b>
+            <span>${a.blurb}</span>
+            <small>Coaches in this line: ${a.females.join(", ")}</small>
+          </button>`; }).join("")}
+      </div>
+      <button class="btn" id="next" ${ob.archetype ? "" : "disabled"}>Start my arc</button>`;
+    document.querySelectorAll("#archList .arch-card").forEach((b) => (b.onclick = () => { ob.archetype = b.dataset.k; renderOnboarding(); }));
+    document.getElementById("next").onclick = () => {
+      S.coachFace = ob.coachFace;
+      S.archetype = ob.archetype;
       S.goal = ob.goal;
       S.habits = ob.habits.map((i, k) => ({ id: "h" + (k + 1), name: HABIT_PRESETS[i].name, tag: HABIT_PRESETS[i].tag, sched: { every: "daily" }, remind: "" }));
       S.onboarded = true;
@@ -448,17 +445,17 @@ function renderOnboarding() {
       S.unread = 1;
       save();
       go("reveal");
-    }
+    };
   }
 }
 
 /* ----- reveal ----- */
 function renderReveal() {
   tabbar.classList.add("hidden");
-  const c = coach();
+  const c = coach(), a = arcOf();
   screen.innerHTML = `
     <div class="reveal-hero">
-      <div class="reveal-arch">Your archetype: ${c.archetype}</div>
+      <div class="reveal-arch">Your archetype: ${a.title}</div>
       ${avatarHTML(c, "lg")}
       <div class="reveal-name">${c.name}</div>
       <div class="reveal-tag">${c.tagline}</div>
@@ -471,10 +468,16 @@ function renderReveal() {
 
 /* ----- home: Today + Progress combined (Arc Tracker layouts) ----- */
 const RANK_MS = [0, 10, 25, 50, 100];
-const ARC = {
-  relentless: { title: "The Relentless", hue: 14, ranks: ["Recruit", "Grinder", "Warhorse", "Berserker", "Juggernaut"] },
-  prodigy: { title: "The Prodigy", hue: 205, ranks: ["Novice", "Climber", "Riser", "Breakthrough", "Prodigy"] },
-  freespirit: { title: "The Free Spirit", hue: 150, ranks: ["Free Radical", "Jester", "Trickster", "Wildcard", "Nomad"] },
+const ARCHETYPES = {
+  freespirit: { title: "The Free Spirit", hue: 150, blurb: "Freedom over routine. You stay consistent when it feels like play.", females: ["Yuna", "Ginga", "Suzu"], ranks: ["Free Radical", "Jester", "Trickster", "Wildcard", "Nomad"] },
+  underdog: { title: "The Underdog", hue: 35, blurb: "Started at the bottom. Every rep is proof.", females: ["Rin", "Emi", "Fumi"], ranks: ["Last Pick", "Scrapper", "Contender", "Dark Horse", "Crownless"] },
+  believer: { title: "The Believer", hue: 300, blurb: "Gentle voice, steady faith. You grow by believing in the process.", females: ["Kanna", "Towa", "Mirei", "Yui"], ranks: ["Ember", "Kindled", "Devoted", "Radiant", "Saint"] },
+  commander: { title: "The Social Commander", hue: 230, blurb: "You win with people. Squads, roles and shared victories.", females: ["Runa", "Airi"], ranks: ["Ally", "Rally Point", "Squad Lead", "Captain", "Commander"] },
+  beacon: { title: "The Beacon", hue: 50, blurb: "You shine so the next step is never dark. Morale is your engine.", females: ["Akari", "Ruri", "Natsuki", "Mirai"], ranks: ["Spark", "Candle", "Lantern", "Beacon", "Sun"] },
+  reborn: { title: "The Reborn", hue: 340, blurb: "You have fallen before. This time the comeback is the story.", females: ["Kiri", "Sanae", "Mai", "Chie"], ranks: ["Ashes", "Reforged", "Tempered", "Second Wind", "Phoenix"] },
+  prodigy: { title: "The Prodigy", hue: 205, blurb: "Precision over volume. Smart plans, steep curves.", females: ["Aria", "Hijiri", "Tsumugi", "Hina"], ranks: ["Novice", "Climber", "Riser", "Breakthrough", "Prodigy"] },
+  relentless: { title: "The Relentless", hue: 14, blurb: "You never stop. Volume, patience and grit.", females: ["Banko", "Saki"], ranks: ["Recruit", "Grinder", "Warhorse", "Berserker", "Juggernaut"] },
+  strategist: { title: "The Strategist", hue: 260, blurb: "You win on the whiteboard before the work starts.", females: ["Shion", "Mitsuki", "Konomi", "Mao"], ranks: ["Pawn", "Planner", "Tactician", "Mastermind", "Grandmaster"] },
 };
 const TRAITS = [
   { key: "discipline", name: "Discipline", from: "your first habit" },
@@ -482,7 +485,7 @@ const TRAITS = [
   { key: "courage", name: "Courage", from: "coming back after a miss" },
   { key: "focus", name: "Focus", from: "your other habits" },
 ];
-function arcOf() { return ARC[S.archetype] || ARC.relentless; }
+function arcOf() { return ARCHETYPES[S.archetype] || ARCHETYPES.relentless; }
 function fullClearCount() { return Object.keys(S.log).filter(allDone).length; }
 function longestStreak() {
   const days = Object.keys(S.log).filter(allDone).sort();
@@ -1322,7 +1325,7 @@ function route() {
 function seedDemo() {
   const d = (n) => { const x = new Date(); x.setDate(x.getDate() - n); return todayStr(x); };
   S = {
-    onboarded: true, goal: "Get stronger", archetype: "relentless",
+    onboarded: true, goal: "Get stronger", archetype: "relentless", coachFace: "male",
     habits: [
       { id: "h1", name: HABIT_PRESETS[0].name, tag: HABIT_PRESETS[0].tag, sched: { every: "daily" }, remind: "" },
       { id: "h2", name: HABIT_PRESETS[3].name, tag: HABIT_PRESETS[3].tag, sched: { every: "week", n: 3 }, remind: "" },
@@ -1339,7 +1342,7 @@ function seedDemo() {
       [d(1)]: { h1: true, h2: true, h3: true },
     },
     chat: [
-      { who: "coach", text: COACHES.relentless.intro, t: Date.now() - 86400000 * 3 },
+      { who: "coach", text: COACHES.male.intro, t: Date.now() - 86400000 * 3 },
       { who: "me", text: "Just finished day 3. Legs are dead.", t: Date.now() - 86400000 * 2 },
       { who: "coach", text: "Checked off. I expected nothing less.", t: Date.now() - 86400000 * 2 + 60000 },
       { who: "coach", text: "You went quiet on me yesterday. That the rival I picked? Get today's done.", t: Date.now() - 3600000 },
