@@ -73,7 +73,7 @@ const COACHES = {
     down: "Listen. Everyone who got strong had a day exactly like this one. Feel it, then do one small rep anyway. I'll be here.",
   },
   female: {
-    name: "Coach", c1: "#2BDCFF", c2: "#121826", img: "assets/coach-female.png",
+    name: "Coach", c1: "#2BDCFF", c2: "#121826", img: "assets/3-coach-female.png",
     tagline: "The strategist ten steps ahead",
     why: "You improve fastest when the plan is smart, not loud. Your coach reads your patterns and keeps you efficient.",
     intro: "I ran the numbers on you. High ceiling, inconsistent inputs. That's fixable. Follow the plan and your curve gets steep, fast.",
@@ -408,7 +408,7 @@ function renderOnboarding() {
       <p class="sub">Same daily texts and check-ins, your pick of face. You can reset and switch any time.</p>
       <div class="coach-pick" id="coachPick">
         <button class="coach-opt ${ob.coachFace === "female" ? "sel" : ""}" data-f="female" type="button">
-          <img src="assets/coach-female.png" alt="Coach">
+          <img src="assets/3-coach-female.png" alt="Coach">
           <b>Coach</b>
           <small>Female</small>
         </button>
