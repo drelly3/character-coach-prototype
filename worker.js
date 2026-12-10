@@ -1,3 +1,4 @@
+// Access key lock for the coach app (named keys supported).
 // Serves the coach prototype from ./www behind a server-side access key.
 // Valid keys live in the COACH_KEYS secret (comma or line separated, KEY=Name per person). Nothing from ./www is returned
 // without a valid key cookie, so the app files and code are not reachable by guessing URLs.
