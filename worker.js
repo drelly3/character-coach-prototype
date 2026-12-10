@@ -77,6 +77,9 @@ export default {
     const res = await env.ASSETS.fetch(new Request(new URL(path, url), request));
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "private, no-store");
+    // asset redirects (like /index.html to /) must keep the /arctracker prefix
+    const loc = out.headers.get("Location");
+    if (hasPrefix && loc && loc.startsWith("/") && !loc.startsWith("//")) out.headers.set("Location", base + loc);
     return out;
   },
 };
