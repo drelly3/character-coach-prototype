@@ -1,12 +1,82 @@
-// Serves the prototype from ./www. On animemindset.com the worker answers /arctracker*,
-// so strip that prefix before looking up files; on workers.dev the files are at the root.
+// Serves the coach prototype from ./www behind a server-side access key.
+// Valid keys live in the COACH_KEYS secret (comma separated). Nothing from ./www is returned
+// without a valid key cookie, so the app files and code are not reachable by guessing URLs.
+// On animemindset.com this Worker answers /arctracker*, so that prefix is stripped before
+// looking up files; on workers.dev the files sit at the root.
+const COOKIE = "cc_access";
+const PREFIX = "/arctracker";
+
+async function sha256(s) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function validHashes(env) {
+  const keys = String(env.COACH_KEYS || "").split(",").map((k) => k.trim().toUpperCase()).filter(Boolean);
+  return Promise.all(keys.map(sha256));
+}
+function cookieOf(request) {
+  const m = (request.headers.get("Cookie") || "").match(new RegExp("(?:^|;\\s*)" + COOKIE + "=([a-f0-9]{64})"));
+  return m ? m[1] : "";
+}
+function setCookie(hash) {
+  return `${COOKIE}=${hash}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`;
+}
+function gate(action, error, status) {
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Arc Tracker</title>
+<style>body{margin:0;background:#121826;color:#F4F7FB;font:16px Inter,system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}#promo-slot:empty{display:none}
+.b{width:100%;max-width:360px;padding:24px;text-align:center}h1{font-size:22px;margin:0 0 8px}p{color:#9AA7BD;margin:0 0 20px}
+input{width:100%;box-sizing:border-box;padding:14px;border-radius:8px;border:1px solid #2BDCFF;background:#1D2638;color:#F4F7FB;font-size:16px;text-align:center}
+button{width:100%;margin-top:10px;padding:14px;border-radius:8px;border:1px solid #2BDCFF;background:#17404f;color:#2BDCFF;font-weight:700;font-size:15px}
+.e{color:#ff8a8a;margin-top:12px;font-size:14px}</style></head><body><form class="b" method="POST" action="${action}">
+<section id="promo-slot"><!-- promo video + highlights go here; public files live under /promo/ --></section>
+<h1>Enter your access key</h1><p>This beta opens with a key. Your key came with your invite.</p>
+<input name="key" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" autofocus><button type="submit">Unlock</button>
+${error ? '<div class="e">That key did not work.</div>' : ""}</form></body></html>`;
+  return new Response(html, { status: status || (error ? 401 : 200), headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/arctracker' || url.pathname.startsWith('/arctracker/')) {
-      url.pathname = url.pathname.slice('/arctracker'.length) || '/';
-      return env.ASSETS.fetch(new Request(url, request));
+    const hasPrefix = url.pathname === PREFIX || url.pathname.startsWith(PREFIX + "/");
+    const base = hasPrefix ? PREFIX : "";
+    let path = hasPrefix ? url.pathname.slice(PREFIX.length) || "/" : url.pathname;
+    const hashes = await validHashes(env);
+
+    // submit a key from the lock screen
+    if (path === "/__unlock" && request.method === "POST") {
+      let key = "";
+      try { key = String((await request.formData()).get("key") || ""); } catch (e) {}
+      const h = await sha256(key.trim().toUpperCase());
+      if (key.trim() && hashes.includes(h)) {
+        return new Response(null, { status: 303, headers: { Location: base + "/", "Set-Cookie": setCookie(h), "Cache-Control": "no-store" } });
+      }
+      return gate(base + "/__unlock", true);
     }
-    return env.ASSETS.fetch(request);
+    // invite link: ?key=XXXX sets the cookie and drops the key from the address
+    const qk = url.searchParams.get("key");
+    if (qk) {
+      const h = await sha256(qk.trim().toUpperCase());
+      url.searchParams.delete("key");
+      const rest = url.searchParams.toString();
+      const to = url.pathname + (rest ? "?" + rest : "");
+      if (hashes.includes(h)) return new Response(null, { status: 303, headers: { Location: to, "Set-Cookie": setCookie(h), "Cache-Control": "no-store" } });
+      return gate(base + "/__unlock", true);
+    }
+    // the install manifest is fetched without cookies; it holds only the app name and an icon path
+    if (path === "/manifest.webmanifest") {
+      return env.ASSETS.fetch(new Request(new URL(path, url), request));
+    }
+    // public promo files (video, images) for the lock page; the app itself stays behind the key
+    if (path.startsWith("/promo/")) {
+      return env.ASSETS.fetch(new Request(new URL(path, url), request));
+    }
+    const c = cookieOf(request);
+    if (!c || !hashes.includes(c)) return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
+
+    const res = await env.ASSETS.fetch(new Request(new URL(path, url), request));
+    const out = new Response(res.body, res);
+    out.headers.set("Cache-Control", "private, no-store");
+    return out;
   },
 };
