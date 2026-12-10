@@ -1,5 +1,5 @@
 // Serves the coach prototype from ./www behind a server-side access key.
-// Valid keys live in the COACH_KEYS secret (comma separated). Nothing from ./www is returned
+// Valid keys live in the COACH_KEYS secret (comma or line separated, KEY=Name per person). Nothing from ./www is returned
 // without a valid key cookie, so the app files and code are not reachable by guessing URLs.
 // On animemindset.com this Worker answers /arctracker*, so that prefix is stripped before
 // looking up files; on workers.dev the files sit at the root.
@@ -11,7 +11,8 @@ async function sha256(s) {
   return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 async function validHashes(env) {
-  const keys = String(env.COACH_KEYS || "").split(",").map((k) => k.trim().toUpperCase()).filter(Boolean);
+  // each entry is KEY or KEY=Name (the name is only a label for whoever was given that key)
+  const keys = String(env.COACH_KEYS || "").split(/[,\n]/).map((e) => e.split("=")[0].trim().toUpperCase()).filter(Boolean);
   return Promise.all(keys.map(sha256));
 }
 function cookieOf(request) {
