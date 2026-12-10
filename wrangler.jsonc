@@ -2,8 +2,13 @@
   "name": "character-coach-prototype",
   "main": "worker.js",
   "compatibility_date": "2026-10-01",
+  // the Worker checks the access key before any file is served, so it must run first
   "assets": {
     "directory": "./www",
-    "binding": "ASSETS"
-  }
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  // only reachable on animemindset.com/arctracker, not on a public workers.dev address
+  "workers_dev": false,
+  "preview_urls": false
 }
