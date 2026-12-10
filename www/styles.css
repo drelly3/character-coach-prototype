@@ -459,3 +459,17 @@ header.top .heart { margin-left: auto; }
 .sup-custom { width: 100%; box-sizing: border-box; background: var(--card2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: 16px var(--font-body); padding: 12px; margin-bottom: 12px; text-align: center; }
 .sup-custom:focus { outline: none; border-color: var(--accent); }
 .sup-note { font-size: 12px; margin-top: 12px; }
+
+/* ---------- coach + archetype pickers ---------- */
+.coach-pick { display:flex; gap:12px; margin:4px 0 2px; }
+.coach-opt { flex:1; background:var(--card); border:2px solid transparent; border-radius:16px; padding:10px 10px 12px; cursor:pointer; color:var(--text); text-align:center; font-family:var(--font-body); }
+.coach-opt img { width:100%; border-radius:10px; display:block; margin-bottom:8px; }
+.coach-opt b { display:block; font-size:15px; font-family:var(--font-display); }
+.coach-opt small { color:var(--muted); font-size:12px; }
+.coach-opt.sel { border-color:var(--accent); box-shadow:0 0 18px rgba(43,220,255,.25); }
+.arch-list { display:flex; flex-direction:column; gap:10px; margin-bottom:6px; }
+.arch-card { background:var(--card); border:2px solid transparent; border-radius:14px; padding:12px 14px; cursor:pointer; color:var(--text); text-align:left; font-family:var(--font-body); }
+.arch-card b { display:block; font-size:15px; margin-bottom:2px; font-family:var(--font-display); }
+.arch-card span { display:block; color:var(--text); font-size:13px; margin-bottom:4px; line-height:1.4; }
+.arch-card small { color:var(--muted); font-size:12px; line-height:1.4; display:block; }
+.arch-card.sel { border-color:var(--accent); box-shadow:0 0 18px rgba(43,220,255,.25); }
