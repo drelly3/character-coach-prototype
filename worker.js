@@ -1,4 +1,4 @@
-// Access key lock for the coach app (named keys supported). CURRENTLY OFF: the app is public.
+// Access key lock for the coach app (named keys supported).
 // Set LOCKED back to true to require keys again; the COACH_KEYS secret and all key handling stay in place.
 // Serves the coach prototype from ./www behind a server-side access key.
 // Valid keys live in the COACH_KEYS secret (comma or line separated, KEY=Name per person). Nothing from ./www is returned
@@ -6,7 +6,7 @@
 // On animemindset.com this Worker answers /arctracker*, so that prefix is stripped before
 // looking up files; on workers.dev the files sit at the root.
 const COOKIE = "cc_access";
-const LOCKED = false;
+const LOCKED = true;
 const PREFIX = "/arctracker";
 
 async function sha256(s) {
@@ -72,12 +72,11 @@ export default {
     if (path === "/manifest.webmanifest") {
       return env.ASSETS.fetch(new Request(new URL(path, url), request));
     }
-    // public promo files (video, images) for the lock page; the app itself stays behind the key
-    if (path.startsWith("/promo/")) {
-      return env.ASSETS.fetch(new Request(new URL(path, url), request));
-    }
+    // Marketing assets are public; all app pages and app scripts need a key.
     const c = cookieOf(request);
-    if (!c || !hashes.includes(c)) return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
+    if (!path.startsWith("/promo/") && (!c || !hashes.includes(c))) {
+      return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
+    }
     } // end LOCKED
 
     const res = await env.ASSETS.fetch(new Request(new URL(path, url), request));
