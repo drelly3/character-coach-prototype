@@ -23,27 +23,35 @@ const HABIT_PRESETS = [
 
 const QUIZ = [
   {
-    q: "It's day 40 of your plan. You're sore, tired, and busy. What happens?",
-    a: [
-      ["I train anyway. Rest comes after.", "relentless"],
-      ["I adjust the plan and keep the streak efficient.", "prodigy"],
-      ["I do something fun that still counts.", "freespirit"],
+    q: "It is day 40 of your plan. You are sore, tired, and busy. What happens?",
+    answers: [
+      { t: "I train anyway. Rest comes after.", a: "relentless" },
+      { t: "I adjust the plan and keep the streak efficient.", a: "strategist" },
+      { t: "I do something fun that still counts.", a: "freespirit" },
     ],
   },
   {
     q: "Pick a training partner.",
-    a: [
-      ["A rival who beats me and makes me chase them.", "relentless"],
-      ["A mentor ten steps ahead of me.", "prodigy"],
-      ["A friend who turns it into a game.", "freespirit"],
+    answers: [
+      { t: "A rival who beats me and makes me chase them.", a: "underdog" },
+      { t: "A mentor ten steps ahead of me.", a: "prodigy" },
+      { t: "A whole squad that counts on me.", a: "commander" },
     ],
   },
   {
     q: "What actually gets you to show up?",
-    a: [
-      ["Proving I can outlast everyone.", "relentless"],
-      ["Watching the numbers move.", "prodigy"],
-      ["Keeping it fun.", "freespirit"],
+    answers: [
+      { t: "Bringing the energy everyone else feeds on.", a: "beacon" },
+      { t: "Faith that the process pays off.", a: "believer" },
+      { t: "Proving the comeback is real.", a: "reborn" },
+    ],
+  },
+  {
+    q: "What would make you proudest a year from now?",
+    answers: [
+      { t: "I never missed. Not once.", a: "relentless" },
+      { t: "The people I pulled up with me.", a: "commander" },
+      { t: "A plan so clean it ran itself.", a: "prodigy" },
     ],
   },
 ];
@@ -344,7 +352,7 @@ function toast(msg) {
 }
 
 /* ----- onboarding ----- */
-let ob = { step: 0, goal: null, habits: [], coachFace: null, archetype: null };
+let ob = { step: 0, coachFace: null, habits: [], customTag: "gym", answers: [], archetype: null };
 /* The key gate: first thing seen until a key checks out, exactly like the Arc beta. */
 function renderGate() {
   tabbar.classList.add("hidden");
@@ -376,33 +384,19 @@ function renderGate() {
   };
 }
 
+function quizResult() {
+  const tally = {};
+  ob.answers.forEach((a) => { tally[a] = (tally[a] || 0) + 1; });
+  let best = ob.answers[ob.answers.length - 1] || "relentless";
+  ob.answers.forEach((a) => { if ((tally[a] || 0) >= (tally[best] || 0)) best = a; });
+  return best;
+}
+
 function renderOnboarding() {
   setHeader();
   tabbar.classList.add("hidden");
   const dots = `<div class="step-dots">${[0, 1, 2, 3].map((i) => `<i class="${ob.step >= i ? "on" : ""}"></i>`).join("")}</div>`;
   if (ob.step === 0) {
-    screen.innerHTML = `${dots}
-      <h1>What's the quest?</h1>
-      <p class="sub">Pick your main goal. Your coach builds everything around it.</p>
-      <div class="chip-row" id="goals">${GOALS.map((g) => `<button class="chip ${ob.goal === g ? "sel" : ""}">${g}</button>`).join("")}</div>
-      <button class="btn" id="next" ${ob.goal ? "" : "disabled"}>Continue</button>`;
-    document.querySelectorAll("#goals .chip").forEach((c) => (c.onclick = () => { ob.goal = c.textContent; renderOnboarding(); }));
-    document.getElementById("next").onclick = () => { ob.step = 1; renderOnboarding(); };
-  } else if (ob.step === 1) {
-    screen.innerHTML = `${dots}
-      <h1>Choose your habits</h1>
-      <p class="sub">One to three daily habits. Tags track your week - Gym, Train, Study.</p>
-      <div class="chip-row" id="habits">${HABIT_PRESETS.map((h, i) =>
-        `<button class="chip ${ob.habits.includes(i) ? "sel" : ""}" data-i="${i}"><span class="tag-dot" style="background:${TAGS[h.tag].color}"></span>${h.name}</button>`).join("")}</div>
-      <button class="btn" id="next" ${ob.habits.length ? "" : "disabled"}>Continue (${ob.habits.length}/3)</button>`;
-    document.querySelectorAll("#habits .chip").forEach((c) => (c.onclick = () => {
-      const i = +c.dataset.i;
-      if (ob.habits.includes(i)) ob.habits = ob.habits.filter((x) => x !== i);
-      else if (ob.habits.length < 3) ob.habits.push(i);
-      renderOnboarding();
-    }));
-    document.getElementById("next").onclick = () => { ob.step = 2; renderOnboarding(); };
-  } else if (ob.step === 2) {
     screen.innerHTML = `${dots}
       <h1>Pick your coach</h1>
       <p class="sub">Same daily texts and check-ins, your pick of face. You can reset and switch any time.</p>
@@ -420,28 +414,82 @@ function renderOnboarding() {
       </div>
       <button class="btn" id="next" ${ob.coachFace ? "" : "disabled"}>Continue</button>`;
     document.querySelectorAll("#coachPick .coach-opt").forEach((b) => (b.onclick = () => { ob.coachFace = b.dataset.f; renderOnboarding(); }));
-    document.getElementById("next").onclick = () => { ob.step = 3; renderOnboarding(); };
+    document.getElementById("next").onclick = () => { ob.step = 1; renderOnboarding(); };
+  } else if (ob.step === 1) {
+    screen.innerHTML = `${dots}
+      <h1>Choose your habits</h1>
+      <p class="sub">One to three daily habits. Pick from the list or add your own. Tags track your week - Gym, Train, Study.</p>
+      <div class="chip-row" id="habits">${HABIT_PRESETS.map((h) =>
+        `<button class="chip ${ob.habits.some((x) => x.name === h.name) ? "sel" : ""}" data-name="${h.name}" type="button"><span class="tag-dot" style="background:${TAGS[h.tag].color}"></span>${h.name}</button>`).join("")}</div>
+      <div class="custom-habit">
+        <input id="customName" type="text" maxlength="30" placeholder="Add your own habit" value="">
+        <div class="chip-row" id="customTag">${Object.keys(TAGS).map((t) => `<button class="chip tag-chip ${(ob.customTag || "gym") === t ? "sel" : ""}" data-t="${t}" type="button"><span class="tag-dot" style="background:${TAGS[t].color}"></span>${TAGS[t].label}</button>`).join("")}</div>
+        <button class="btn ghost" id="addCustom" type="button" ${ob.habits.length < 3 ? "" : "disabled"}>Add habit</button>
+      </div>
+      <button class="btn" id="next" ${ob.habits.length ? "" : "disabled"}>Continue (${ob.habits.length}/3)</button>`;
+    document.querySelectorAll("#habits .chip").forEach((c) => (c.onclick = () => {
+      const name = c.dataset.name;
+      const preset = HABIT_PRESETS.find((p) => p.name === name);
+      if (ob.habits.some((x) => x.name === name)) ob.habits = ob.habits.filter((x) => x.name !== name);
+      else if (ob.habits.length < 3) ob.habits.push({ name, tag: preset.tag });
+      renderOnboarding();
+    }));
+    document.querySelectorAll("#customTag .chip").forEach((c) => (c.onclick = () => { ob.customTag = c.dataset.t; renderOnboarding(); }));
+    document.getElementById("addCustom").onclick = () => {
+      const name = document.getElementById("customName").value.trim();
+      if (name && ob.habits.length < 3 && !ob.habits.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+        ob.habits.push({ name, tag: ob.customTag || "gym" });
+        renderOnboarding();
+      }
+    };
+    document.getElementById("next").onclick = () => { ob.step = 2; renderOnboarding(); };
+  } else if (ob.step === 2) {
+    const qi = ob.answers.length;
+    const question = QUIZ[qi];
+    screen.innerHTML = `${dots}
+      <h1>Quick quiz</h1>
+      <p class="sub">Question ${qi + 1} of ${QUIZ.length}. Answer honestly - it picks the coach archetype that fits you.</p>
+      <div class="quiz-q">${question.q}</div>
+      <div id="ans" class="quiz-ans">${question.answers.map((a, i) => `<button class="quiz-a" data-i="${i}" type="button">${a.t}</button>`).join("")}</div>`;
+    document.querySelectorAll("#ans .quiz-a").forEach((b) => (b.onclick = () => {
+      ob.answers.push(question.answers[Number(b.dataset.i)].a);
+      if (ob.answers.length >= QUIZ.length) {
+        ob.step = 3;
+        if (!ob.archetype) ob.archetype = quizResult();
+      }
+      renderOnboarding();
+    }));
   } else {
+    const match = quizResult();
     screen.innerHTML = `${dots}
       <h1>Choose your archetype</h1>
-      <p class="sub">The path your ranks, titles and growth follow. Each line has its own coaches, a few are listed.</p>
-      <div class="arch-list" id="archList">
-        ${Object.keys(ARCHETYPES).map((k) => { const a = ARCHETYPES[k]; return `
-          <button class="arch-card ${ob.archetype === k ? "sel" : ""}" data-k="${k}" type="button">
-            <b>${a.title}</b>
+      <p class="sub">The quiz matched you with <b>${ARCHETYPES[match].title}</b>. Take it, or choose the line that fits you.</p>
+      <div class="arch-list">${Object.keys(ARCHETYPES).map((k) => {
+        const a = ARCHETYPES[k];
+        return `<button class="arch-card ${ob.archetype === k ? "sel" : ""}" data-k="${k}" type="button">
+          <div class="emblem arch-emblem" style="--hue:${a.hue};--glow-a:.9;--icon-op:1;--gray:0">
+            <div class="ring ring-outer"></div><div class="ring ring-mid"></div><div class="glow"></div>
+            <div class="icon"><img src="${COACHES[ob.coachFace || "male"].img}" alt=""></div>
+          </div>
+          <div class="arch-info">
+            <b>${a.title}${k === match ? ' <span class="match-badge">Quiz match</span>' : ""}</b>
             <span>${a.blurb}</span>
             <small>Coaches in this line: ${a.females.join(", ")}</small>
-          </button>`; }).join("")}
-      </div>
+          </div>
+        </button>`;
+      }).join("")}</div>
       <button class="btn" id="next" ${ob.archetype ? "" : "disabled"}>Start my arc</button>`;
-    document.querySelectorAll("#archList .arch-card").forEach((b) => (b.onclick = () => { ob.archetype = b.dataset.k; renderOnboarding(); }));
+    document.querySelectorAll(".arch-card").forEach((b) => (b.onclick = () => { ob.archetype = b.dataset.k; renderOnboarding(); }));
     document.getElementById("next").onclick = () => {
       S.coachFace = ob.coachFace;
       S.archetype = ob.archetype;
-      S.goal = ob.goal;
-      S.habits = ob.habits.map((i, k) => ({ id: "h" + (k + 1), name: HABIT_PRESETS[i].name, tag: HABIT_PRESETS[i].tag, sched: { every: "daily" }, remind: "" }));
+      S.goal = null;
+      S.habits = ob.habits.map((h, k) => ({ id: "h" + (k + 1), name: h.name, tag: h.tag, sched: { every: "daily" }, remind: "" }));
       S.onboarded = true;
-      S.chat = [{ who: "coach", text: coach().intro, t: Date.now() }];
+      S.chat = [
+        { from: "coach", text: coach().hello },
+        { from: "coach", text: `Your first quest starts today. One habit done is a win. Tap the one you finish and I'll mark your arc.` },
+      ];
       S.unread = 1;
       save();
       go("reveal");
