@@ -31,15 +31,20 @@
   .hero .wrap{position:relative}
   .hero p.sub{max-width:620px;margin:22px auto 0}
   .hero .cta{margin-top:36px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
-  .hero video{display:block;width:min(100%,340px);aspect-ratio:9/16;background:var(--card);border-radius:24px;
-    border:1px solid var(--line);margin:24px auto 0;box-shadow:0 28px 70px rgba(0,0,0,.5)}
-  /* gallery */
-  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:48px}
-  .grid figure{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
-  .grid img{width:100%;aspect-ratio:856/993;object-fit:cover;object-position:top;display:block}
+  .hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(20px,6vw,78px);align-items:center;text-align:left}
+  .hero .cta{justify-content:flex-start}
+  .hero .phone-wrap{text-align:center;min-width:0}
+  .hero video{display:block;width:clamp(250px,37vh,390px);max-width:100%;height:auto;aspect-ratio:9/16;object-fit:contain;
+    background:#0b0f18;border-radius:22px;border:1px solid var(--line);margin:0 auto;box-shadow:0 28px 70px rgba(0,0,0,.5)}
+  .hero .phone-wrap p.sub{font-size:13px;margin:10px auto 0}
+  @media(max-width:720px){.hero .wrap{display:block;text-align:center}.hero .cta{justify-content:center;margin-top:20px}.hero video{width:min(100%,340px);margin-top:22px}}
+  /* Six equal portrait cards, two even rows on desktop. */
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:42px auto 0;max-width:930px}
+  .grid figure{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+  .grid img{width:100%;aspect-ratio:414/846;object-fit:contain;display:block;background:#111723}
   .grid figcaption{padding:14px 16px;font-size:14px;color:var(--mut);line-height:1.4}
   .grid figcaption b{color:var(--ink);display:block;font-size:15px;margin-bottom:2px}
-  @media(max-width:980px){.grid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:660px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid figcaption{padding:11px 10px}}
   /* features */
   .cards{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:48px}
   .cardx{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:30px}
@@ -58,14 +63,18 @@
 
 <section class="hero">
   <div class="wrap">
+    <div class="hero-copy">
     <div class="eyebrow">Arc Tracker</div>
     <h1>Anime motivation,<br>turned into daily action.</h1>
     <p class="sub">Pick your Coach. Set your habits. Clear the day, keep the streak, and climb from Recruit to Juggernaut.</p>
     <div class="cta">
       <a class="btn btn-primary" href="/arctracker/">Start your arc</a>
     </div>
-    <video id="highlights" aria-label="Arc Tracker highlights" autoplay muted loop controls playsinline preload="auto" poster="2-arc-quote-poster.jpg" src="1-arc-tracker-highlights-v6.mp4"></video>
-    <p class="sub" style="margin-top:14px;font-size:14px">Highlights from the original Arc Tracker web app.</p>
+    </div>
+    <div class="phone-wrap">
+    <video id="highlights" aria-label="Arc Tracker highlights" autoplay muted loop controls playsinline preload="auto" poster="2-arc-phone-tour-poster-v7.jpg" src="1-arc-tracker-phone-tour-v7.mp4"></video>
+    <p class="sub">The current app in action, with the original Arc Tracker animations.</p>
+    </div>
   </div>
   <script>
   (() => {
@@ -94,12 +103,12 @@
     <div class="eyebrow">Inside the app</div>
     <h2>Built like a training arc.</h2>
     <div class="grid">
-      <figure><img src="5-ob-coach.jpg" alt="Pick your Coach"><figcaption><b>Pick your Coach</b>Guy or girl, same fire. Get a daily line and check in with your Coach.</figcaption></figure>
-      <figure><img src="6-ob-quiz.jpg" alt="Take the quiz"><figcaption><b>Take the quiz</b>Take the optional 12-question quiz for an archetype suggestion.</figcaption></figure>
-      <figure><img src="7-ob-arch-match.jpg" alt="Archetype match"><figcaption><b>Earn your emblem</b>Nine archetypes, each with its own emblem and a line of characters to live up to.</figcaption></figure>
-      <figure><img src="8-ob-habits.jpg" alt="Choose your habits"><figcaption><b>Set your habits</b>Pick from the list or add your own. One is non-negotiable.</figcaption></figure>
+      <figure><img src="3-arc-current-coach.jpg" alt="Pick your Coach"><figcaption><b>Pick your Coach</b>Guy or girl, same fire. Get a daily line and check in with your Coach.</figcaption></figure>
+      <figure><img src="4-arc-current-quiz.jpg" alt="Take the quiz"><figcaption><b>Take the quiz</b>Take the optional 12-question quiz for an archetype suggestion.</figcaption></figure>
+      <figure><img src="5-arc-current-archetype.jpg" alt="Archetype match"><figcaption><b>Earn your emblem</b>Nine archetypes, each with its own emblem and a line of characters to live up to.</figcaption></figure>
+      <figure><img src="6-arc-current-habits.jpg" alt="Choose your habits"><figcaption><b>Set your habits</b>Make one habit non-negotiable and check off the rest as you go.</figcaption></figure>
       <figure><img src="2-clearday.jpg" alt="A full clear"><figcaption><b>Clear the day</b>Check off every habit. The non-negotiable asks for proof.</figcaption></figure>
-      <figure><img src="12-chat.jpg" alt="Coach check-ins"><figcaption><b>Coach check-ins</b>Your Coach reacts to your check-ins, texts like a friend.</figcaption></figure>
+      <figure><img src="7-arc-current-chat.jpg" alt="Coach check-ins"><figcaption><b>Coach check-ins</b>Your Coach reacts to your check-ins, texts like a friend.</figcaption></figure>
     </div>
     <p class="sub" style="margin-top:18px;font-size:14px">Screenshots and video show demo progress.</p>
   </div>
