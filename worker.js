@@ -81,6 +81,26 @@ export default {
     } // end LOCKED
 
     const res = await env.ASSETS.fetch(new Request(new URL(path, url), request));
+    // Safari probes progressive MP4 with a two-byte range. Static assets can return 200.
+    // Handle single byte ranges for the promo video only, without changing app routes.
+    const range = request.headers.get("Range");
+    if (path === "/promo/1-highlights4.mp4" && request.method === "GET" && res.status === 200 && range) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
+      if (match && (match[1] || match[2])) {
+        const data = await res.arrayBuffer();
+        const size = data.byteLength;
+        const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+        const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+        const headers = new Headers({"Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, no-store"});
+        if (start >= size || start > end) {
+          headers.set("Content-Range", `bytes */${size}`);
+          return new Response(null, {status: 416, headers});
+        }
+        headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+        headers.set("Content-Length", String(end - start + 1));
+        return new Response(data.slice(start, end + 1), {status: 206, headers});
+      }
+    }
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "private, no-store");
     // asset redirects (like /index.html to /) must keep the /arctracker prefix
