@@ -89,7 +89,7 @@ export default {
     // Safari probes progressive MP4 with a two-byte range. Static assets can return 200.
     // Handle single byte ranges for the promo video only, without changing app routes.
     const range = request.headers.get("Range");
-    if ((path === "/promo/1-highlights4.mp4" || path === "/promo/1-arc-tracker-highlights-v5.mp4" || path === "/promo/1-arc-tracker-highlights-v6.mp4" || path === "/promo/1-arc-tracker-phone-tour-v7.mp4" || path === "/promo/1-arc-tracker-phone-tour-v8.mp4") && request.method === "GET" && res.status === 200 && range) {
+    if ((path === "/promo/1-highlights4.mp4" || path === "/promo/1-arc-tracker-highlights-v5.mp4" || path === "/promo/1-arc-tracker-highlights-v6.mp4" || path === "/promo/1-arc-tracker-phone-tour-v7.mp4" || path === "/promo/1-arc-tracker-phone-tour-v8.mp4" || path === "/promo/1-arc-tracker-phone-tour-v9.mp4") && request.method === "GET" && res.status === 200 && range) {
       const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
       if (match && (match[1] || match[2])) {
         const data = await res.arrayBuffer();
