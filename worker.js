@@ -49,7 +49,7 @@ export default {
     // Previously shared promo page URLs go to the in-page tour. Leave media and screenshots public at their existing paths.
     if (hasPrefix && (request.method === "GET" || request.method === "HEAD") &&
         (path === "/promo" || path === "/promo/" || path === "/promo/index.html" || path === "/promo/index")) {
-      return new Response(null, { status: 302, headers: { Location: "/#arc-tracker", "Cache-Control": "no-store" } });
+      return new Response(null, { status: 302, headers: { Location: "/arc-tracker.html", "Cache-Control": "no-store" } });
     }
     if (LOCKED) {
     const hashes = await validHashes(env);
