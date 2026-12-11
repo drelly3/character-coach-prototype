@@ -203,18 +203,6 @@ const COACHES = {
 };
 
 /* rank, name, colors, unlock rule. All original placeholder characters. */
-const ROSTER = [
-  { id: "starter", rank: "C", name: null, unlock: { type: "starter" } },
-  { id: "b1", rank: "B", name: "Rin",  c1: "#4da3ff", c2: "#3ddc97", unlock: { type: "earned", label: "3-day streak" } },
-  { id: "b2", rank: "B", name: "Theo", c1: "#ff9a3d", c2: "#ff5d5d", unlock: { type: "earned", label: "150 XP" } },
-  { id: "b3", rank: "B", name: "Juno", c1: "#b39dff", c2: "#7c5cff", unlock: { type: "free", label: "Included" } },
-  { id: "a1", rank: "A", name: "Kaze", c1: "#3ddc97", c2: "#121826", unlock: { type: "earned", label: "7-day streak" } },
-  { id: "a2", rank: "A", name: "Vera", c1: "#ff5d5d", c2: "#7c5cff", unlock: { type: "earned", label: "500 XP" } },
-  { id: "a3", rank: "A", name: "Oren", c1: "#4da3ff", c2: "#121826", unlock: { type: "free", label: "Included" } },
-  { id: "s1", rank: "S", name: "???",  c1: "#ffb347", c2: "#ff5d5d", unlock: { type: "earned", label: "30-day streak" } },
-  { id: "s2", rank: "S", name: "Sen",  c1: "#7c5cff", c2: "#121826", unlock: { type: "free", label: "Included" } },
-];
-
 /* ---------------- payments: Stripe-ready, parked Dec 8 ----------------
    Paid upgrade is on hold until further notice: the roster is fully free and
    nothing in the UI calls this layer. Kept intact so pricing drops back in later.
@@ -390,9 +378,7 @@ function showBanner(text) {
   b.onclick = () => { b.classList.add("hidden"); go("chat"); };
   clearTimeout(showBanner._t);
   showBanner._t = setTimeout(() => b.classList.add("hidden"), 4500);
-  if (S.textsOn && "Notification" in window && Notification.permission === "granted") {
-    try { new Notification(`${c.name}`, { body: text, icon: c.img }); } catch (e) {}
-  }
+  if (S.textsOn) showArcNotification(c.name, text).catch(() => {});
 }
 
 /* On app open: if yesterday was incomplete, the coach notices once. */
@@ -759,7 +745,7 @@ function renderHome() {
     <div class="card">
       <div class="set-row">
         <div class="txt">Coach check-ins
-          <small>Your coach texts you in their own voice. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. Timed sends need the native app; this shows the feel.</small>
+          <small>Your coach texts you in their own voice. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. For daily or habit reminders, go to Setup.</small>
         </div>
         <button class="toggle ${S.textsOn ? "on" : ""}" id="texttoggle" aria-label="toggle texts"><i></i></button>
       </div>
@@ -1248,15 +1234,311 @@ async function flipTexts(rerender) {
   }
   S.textsOn = !S.textsOn;
   save();
-  if (S.textsOn) setTimeout(() => pushCoachMsg(pick(coach().daily)), 800);
+  if (S.textsOn) setTimeout(() => { if (S.onboarded && S.textsOn) pushCoachMsg(pick(coach().daily)); }, 800);
   rerender();
 }
+/* Setup tools: local progress and reminders are separate from the original app. */
+const reminderTime = () => /^([01]\d|2[0-3]):[0-5]\d$/.test(S.reminderTime || '') ? S.reminderTime : '08:00';
+const notificationPermission = () => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
+const iosNeedsInstall = () => (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
+async function showArcNotification(title, body, tag) {
+  if (notificationPermission() !== 'granted') return false;
+  try { new Notification(title, { body, tag }); return true; } catch (_) {}
+  if (!('serviceWorker' in navigator)) return false;
+  try {
+    const reg = await navigator.serviceWorker.register('reminder-sw.js', {scope: './'});
+    if (!reg.active) return false;
+    await reg.showNotification(title, {body, tag}); return true;
+  } catch (_) { return false; }
+}
+function setupReminderHTML() {
+  const permission = notificationPermission(), on = S.remindersOn && permission === 'granted';
+  const warning = iosNeedsInstall() ? 'On iPhone and iPad, add Arc Tracker to your Home Screen first. Open it from the new icon to turn on notifications.' : permission === 'denied' ? 'Notifications are blocked. Allow them in your browser settings and reload.' : permission === 'unsupported' ? 'This browser does not support device notifications. Use the calendar option below.' : '';
+  const extras = S.habits.filter(h => h.remind).map(h => `<li>${escapeHtml(h.name)} at ${escapeHtml(h.remind)}</li>`);
+  return `<h2>Daily reminder</h2><p>Get a notification if you haven't cleared today by this time. Keep Arc Tracker open for reminders, or use your calendar for reminders when it's closed.</p>
+    <div class="setup-box">
+      <label for="r_time">Reminder time</label><input type="time" id="r_time" value="${reminderTime()}" required>
+      ${warning ? `<p role="status">${warning}</p>` : `<p role="status" id="reminderState">${on ? 'Notifications are on for this device.' : ''}</p><div class="setup-row">${on ? '<button type="button" class="btn" id="pushSetBtn">Set</button><button type="button" class="btn ghost" id="pushOffBtn">Turn off</button>' : '<button type="button" class="btn" id="pushOnBtn">Turn on notifications</button>'}</div>`}
+    </div>
+    <h2>Your reminders</h2><div class="setup-box">${extras.length ? `<ul>${extras.join('')}</ul>` : '<p>No habit reminders yet. Set a time on a habit above and save your habits.</p>'}</div>
+    <div class="setup-box"><strong>Put it on your calendar</strong><p>A repeating daily event at your reminder time.</p><div class="setup-row"><a class="btn" id="calGoogleBtn" target="_blank" rel="noopener">Add to Google Calendar</a><button type="button" class="btn ghost" id="calFileBtn">Apple or Outlook (.ics file)</button></div></div>`;
+}
+function calendarTimes() {
+  const time = document.getElementById('r_time').value || reminderTime();
+  const [h, m] = time.split(':').map(Number), start = new Date();
+  start.setHours(h, m, 0, 0); if (start <= new Date()) start.setDate(start.getDate() + 1);
+  const end = new Date(+start + 15 * 60000);
+  const stamp = d => [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n => String(n).padStart(2,'0')).join('') + 'T' + [d.getHours(),d.getMinutes(),d.getSeconds()].map(n => String(n).padStart(2,'0')).join('');
+  return [stamp(start), stamp(end)];
+}
+function wireSetupReminders() {
+  const get = id => document.getElementById(id);
+  const saveTime = () => { S.reminderTime = get('r_time').value || reminderTime(); save(); };
+  const googleLink = () => {
+    const [start,end] = calendarTimes(), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const link = new URL('https://calendar.google.com/calendar/render');
+    link.search = new URLSearchParams({action:'TEMPLATE',text:'Arc Tracker daily reminder',dates:`${start}/${end}`,ctz:timezone,recur:'RRULE:FREQ=DAILY'});
+    get('calGoogleBtn').href = link.href;
+  };
+  googleLink(); get('r_time').onchange = googleLink;
+  get('calFileBtn').onclick = () => {
+    const [start,end] = calendarTimes(), stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z/,'Z');
+    const text = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Arc Tracker//Reminders//EN','BEGIN:VEVENT',`UID:${Date.now()}@animemindset.com`,`DTSTAMP:${stamp}`,`DTSTART:${start}`,`DTEND:${end}`,'RRULE:FREQ=DAILY','SUMMARY:Arc Tracker daily reminder','BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:PT0M','DESCRIPTION:Check Arc Tracker','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n');
+    const url = URL.createObjectURL(new Blob([text], {type:'text/calendar'}));
+    const a = document.createElement('a'); a.href = url; a.download = 'arc-tracker-reminder.ics'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  if (get('pushOnBtn')) get('pushOnBtn').onclick = async () => {
+    const stateAtClick = S;
+    try {
+      const permission = await Notification.requestPermission();
+      if (S !== stateAtClick) return;
+      if (permission !== 'granted') { toast('Notifications were not enabled'); return; }
+      saveTime();
+      if ('serviceWorker' in navigator) {
+        const check = await navigator.serviceWorker.register('reminder-sw.js', {scope:'./'}).catch(() => null);
+        if (S !== stateAtClick) return;
+        if (!check) { toast('Could not set up device notifications'); return; }
+      }
+      S.remindersOn = true; save(); toast('Notifications are on');
+      if (get('r_time')) { setupOpen.add('reminders'); renderSetup(); }
+    } catch (_) { toast('Could not turn on notifications'); }
+  };
+  if (get('pushOffBtn')) get('pushOffBtn').onclick = () => { S.remindersOn = false; save(); setupOpen.add('reminders'); renderSetup(); };
+  if (get('pushSetBtn')) get('pushSetBtn').onclick = () => { saveTime(); get('reminderState').textContent = 'Daily reminder time saved.'; };
+}
+let sendingReminder = false;
+async function checkSetupReminders() {
+  if (sendingReminder || !S.onboarded || !S.remindersOn || notificationPermission() !== 'granted') return;
+  const now = new Date(), day = todayStr(now), time = [now.getHours(),now.getMinutes()].map(n => String(n).padStart(2,'0')).join(':');
+  if (S.sentReminderDay !== day) { S.sentReminderDay = day; S.sentReminders = []; }
+  const sent = S.sentReminders || [], entries = [];
+  if (time === reminderTime() && !allDone(day)) entries.push(['daily','Daily reminder','Your arc isn\'t cleared yet.']);
+  for (const h of S.habits) if (h.remind === time && !(S.log[day] || {})[h.id] && ((h.sched || {}).every !== 'days' || requiredOn(h, day))) entries.push([h.id,h.name,'Time for it. Check it off in Arc Tracker.']);
+  const stateAtStart = S;
+  sendingReminder = true;
+  try {
+    for (const [id,title,text] of entries) {
+      if (S !== stateAtStart || !S.remindersOn) break;
+      if (!sent.includes(id) && await showArcNotification(title,text,`arc-${day}-${id}`) && S === stateAtStart) { sent.push(id); S.sentReminders = sent; save(); }
+    }
+  } finally { sendingReminder = false; }
+}
+function openNewArc() {
+  const dialog = document.getElementById('setupDialog');
+  let pick = Object.hasOwn(ARCHETYPES,S.archetype) ? S.archetype : '';
+  dialog.setAttribute('aria-labelledby','naTitle');
+  const draw = () => {
+    const title = ARCHETYPES[pick]?.title;
+    dialog.innerHTML = `<h2 id="naTitle">Start a new arc</h2><p>Go back to Week 1 with your current archetype or a different one.</p>
+      <div class="na-label">Your archetype for Week 1</div><div class="na-picker">${Object.entries(ARCHETYPES).map(([key,a]) => `<button type="button" data-na="${key}" class="${pick === key ? 'on' : ''}" aria-pressed="${pick===key}" style="--hue:${a.hue}"><img src="${ARCH_ART[key]}" alt=""><span>${a.title.replace(/^The /,'')}${S.archetype===key?'<small>current</small>':''}</span></button>`).join('')}</div>
+      <div class="na-what"><div><b>Starts over</b>Streak, XP, rank, daily log, weekly reports and proof photos</div><div><b>Stays</b>Your coach, habits, goals, notes and reminders</div></div>
+      <p class="na-note">Starting Week 1 clears your old arc on this device. It can't be undone.</p>
+      <button type="button" class="btn" id="naGo" ${title?'':'disabled'}>${title?'Start Week 1 as '+title:'Pick an archetype'}</button>
+      ${title && pick!==S.archetype?'<button type="button" class="btn ghost" id="naKeep">Switch and keep my progress</button>':''}
+      <button type="button" class="btn ghost" id="naCancel">Cancel</button>`;
+    dialog.querySelectorAll('[data-na]').forEach(b => b.onclick = () => { pick=b.dataset.na; draw(); dialog.querySelector('[data-na].on').focus(); });
+    dialog.querySelector('#naCancel').onclick = () => dialog.close();
+    const keep = dialog.querySelector('#naKeep');
+    if (keep) keep.onclick = () => { S.archetype=pick; save(); dialog.close(); toast('Switched to '+title+'. Your progress is unchanged.'); };
+    dialog.querySelector('#naGo').onclick = () => {
+      if (!title) return;
+      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, recapsSeen:[], weekly:[], missedNotedFor:null});
+      importState=null; dialog.close(); go('home'); window.scrollTo(0,0); toast('Week 1 starts as '+title+'.');
+    };
+  };
+  draw(); dialog.showModal();
+}
+function saveSetupState(next) { localStorage.setItem(KEY, JSON.stringify(next)); S = next; }
+function askErase() {
+  const dialog = document.getElementById('setupDialog');
+  dialog.setAttribute('aria-labelledby','wipeTitle');
+  dialog.innerHTML = `<h2 id="wipeTitle">Erase everything?</h2><p>This clears your tracker data on this device and takes you back to the beginning. It can't be undone.</p><button class="btn ghost" type="button" id="wipeCancel" autofocus>Cancel</button><button class="btn ghost danger" type="button" id="wipeConfirm">Erase everything and start over</button>`;
+  dialog.querySelector('#wipeCancel').onclick = () => dialog.close();
+  dialog.querySelector('#wipeConfirm').onclick = () => {
+    saveSetupState(fresh()); ob = {step:0,coachFace:null,habits:[],customTag:'gym',answers:[],archetype:null};
+    importState=null; setupOpen.clear(); clearTimeout(showBanner._t); document.getElementById('notif-banner').classList.add('hidden');
+    dialog.close(); go('onboarding'); window.scrollTo(0,0); toast('Arc Tracker is ready for a fresh start.');
+  };
+  dialog.showModal();
+}
+
+const IMPORT_DAYS = 365, IMPORT_STREAK = 90; // how far back an upload reaches, and the longest typed-in streak
+let importState = null; // {habits:[names], days:{date:[names]}, map:{h1,h2,h3}, error}
+function parseCsv(text){
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = ['\t',';',','].map(d=>[d, first.split(d).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows = []; let row = [], cell = '', quoted = false;
+  for(let i=0;i<text.length;i++){
+    const c = text[i];
+    if(quoted){
+      if(c==='"'){ if(text[i+1]==='"'){ cell += '"'; i++; } else quoted = false; }
+      else cell += c;
+    } else if(c==='"') quoted = true;
+    else if(c===delim){ row.push(cell); cell = ''; }
+    else if(c==='\n' || c==='\r'){ if(c==='\r' && text[i+1]==='\n') i++; row.push(cell); cell = ''; if(row.some(x=>x.trim())) rows.push(row); row = []; }
+    else cell += c;
+  }
+  row.push(cell); if(row.some(x=>x.trim())) rows.push(row);
+  return rows.map(r=>r.map(x=>x.trim()));
+}
+const pad2 = n => String(n).padStart(2,'0');
+function validYmd(y,m,d){ const dt = new Date(y, m-1, d); return (y>1990 && y<2100 && dt.getMonth()===m-1 && dt.getDate()===d) ? y+'-'+pad2(m)+'-'+pad2(d) : ''; }
+// dayFirst settles 03/04/2026: true reads it as 3 April, false as March 4
+function parseDay(v, dayFirst){
+  const s = String(v||'').trim(); let m;
+  if((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:$|[ T])/))) return validYmd(+m[1], +m[2], +m[3]);
+  if((m = s.match(/^(\d{4})(\d{2})(\d{2})$/))) return validYmd(+m[1], +m[2], +m[3]);
+  if((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/))){
+    const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+    return dayFirst ? validYmd(y, +m[2], +m[1]) : validYmd(y, +m[1], +m[2]);
+  }
+  if(/[a-z]{3}/i.test(s)){ const dt = new Date(s); if(!isNaN(dt)) return validYmd(dt.getFullYear(), dt.getMonth()+1, dt.getDate()); }
+  return '';
+}
+function cellDone(v){
+  const s = String(v==null?'':v).trim().toLowerCase();
+  if(!s) return false;
+  if(/^(no|n|false|f|-|✗|✘|❌|skip|skipped|missed|fail|failed|unchecked|not done|incomplete)$/.test(s)) return false;
+  const n = Number(s.replace(',','.'));
+  if(!isNaN(n)) return n > 0;
+  return true;
+}
+function parseImport(text){
+  const rows = parseCsv(text.replace(/^﻿/, ''));
+  if(rows.length < 2) return {error:'That file looks empty.'};
+  const head = rows[0], body = rows.slice(1), cols = head.map((_,i)=>i);
+  const share = (i, test) => body.filter(r=>test(r[i])).length / body.length;
+  // which column holds the date
+  const looksDate = v => !!(parseDay(v,false) || parseDay(v,true));
+  const dateCol = cols.filter(i=>share(i, looksDate) >= 0.6).sort((a,b)=>(/date|day/i.test(head[b])?1:0)-(/date|day/i.test(head[a])?1:0))[0];
+  if(dateCol==null) return {error:'Couldn’t find a date column in that file. It needs one column of dates.'};
+  const firstParts = body.map(r=>String(r[dateCol]).match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.]/)).filter(Boolean);
+  const dayFirst = firstParts.some(m=>+m[1] > 12) && !firstParts.some(m=>+m[2] > 12);
+  const dayOf = r => parseDay(r[dateCol], dayFirst);
+  const days = {}, add = (d, name)=>{ if(!d || !name) return; (days[d] = days[d] || []); if(!days[d].includes(name)) days[d].push(name); };
+  // one row per completed habit (a habit-name column), or one row per day (a column per habit)?
+  const isText = v => !!v && isNaN(Number(v)) && !looksDate(v);
+  const nameCol = cols.filter(i=>i!==dateCol && /habit|task|name|title|activity/i.test(head[i]) && share(i, isText) >= 0.8)
+    .find(i=>new Set(body.map(r=>r[i])).size <= Math.max(1, body.length*0.6) || /^(habit|task|activity|name|title)$/i.test(head[i]));
+  if(nameCol!=null){
+    const valueCol = cols.find(i=>i!==dateCol && i!==nameCol && /value|status|done|complet|check|count|amount|score/i.test(head[i]));
+    body.forEach(r=>{ if(valueCol==null || cellDone(r[valueCol])) add(dayOf(r), r[nameCol]); });
+  } else {
+    const habitCols = cols.filter(i=>i!==dateCol && head[i] && !/^(id|notes?|comments?|week|month|year|total|score|mood|created.*|updated.*)$/i.test(head[i]));
+    body.forEach(r=>{ habitCols.forEach(i=>{ if(cellDone(r[i])) add(dayOf(r), head[i]); }); });
+  }
+  const names = [...new Set(Object.values(days).flat())];
+  if(!names.length) return {error:'Couldn’t find any completed habits in that file.'};
+  // most-done habits first, and a first guess at which is which
+  const count = n => Object.values(days).filter(l=>l.includes(n)).length;
+  names.sort((a,b)=>count(b)-count(a));
+  const map = {}, left = [...names], keys = S.habits.map(h=>h.id);
+  keys.forEach(k=>{
+    const mine = (habById(k)?.name || '').toLowerCase();
+    let hit = mine ? left.find(n=>n.toLowerCase().includes(mine) || mine.includes(n.toLowerCase())) : null;
+    map[k] = hit || '';
+    if(hit) left.splice(left.indexOf(hit),1);
+  });
+  keys.forEach(k=>{ if(!map[k] && left.length) map[k] = left.shift(); });
+  return {habits:names, days, map};
+}
+// the days the upload would add, with the current matching
+function importPlan(){
+  const t = todayStr(), from = shiftDayStr(t, -IMPORT_DAYS), have = new Set(Object.keys(S.log));
+  const tooOld = Object.keys(importState.days).filter(d=>d<from).length;
+  const all = Object.keys(importState.days).filter(d=>d<=t && d>=from).sort().map(d=>{
+    const l = importState.days[d], m = importState.map;
+    return {date:d, ...Object.fromEntries(S.habits.map(h => [h.id, !!m[h.id] && l.includes(m[h.id])]))};
+  }).filter(e=>S.habits.some(h=>e[h.id]));
+  const fresh = all.filter(e=>!have.has(e.date));
+  return {fresh, skipped:all.length-fresh.length, tooOld};
+}
+function addImportedDays(list){
+  const nextLog = {...S.log};
+  let count = 0;
+  for (const row of list) {
+    if (Object.hasOwn(nextLog,row.date)) continue;
+    const checks = S.habits.filter(h=>row[h.id]);
+    if (!checks.length) continue;
+    nextLog[row.date] = Object.fromEntries(checks.map(h=>[h.id,true]));
+    count += checks.length;
+  }
+  saveSetupState({...S, log:nextLog, xp:(S.xp || 0) + count*10});
+}
+function importBoxHtml(){
+  const s = importState;
+  let html = '<label for="impFile">Upload an export from your old tracker (CSV file)</label>'+
+    '<input type="file" id="impFile" accept=".csv,.tsv,.txt,text/csv,text/plain">'+
+    '<div class="helptext" style="margin:8px 0 0;">Most habit trackers have an <b>Export</b> option in their settings. The file needs a date and your habits: one row per day, or one row per completed habit. You can bring over up to <b>one year</b> of history.</div>';
+  if(s && s.error) html += '<div class="proof-error" role="alert" style="margin-top:10px;">'+escapeHtml(s.error)+'</div>';
+  if(s && s.habits){
+    const plan = importPlan();
+    const opts = sel => '<option value="">Not in my old tracker</option>'+s.habits.map(n=>'<option'+(n===sel?' selected':'')+'>'+escapeHtml(n)+'</option>').join('');
+    const slot = (k, label) => '<label for="imp_'+k+'" style="margin-top:10px;">'+label+(habById(k)?.name ? ': '+escapeHtml(habById(k).name) : '')+'</label><select id="imp_'+k+'" data-imp-map="'+k+'">'+opts(s.map[k])+'</select>';
+    html += '<div class="imp-match"><div class="card-kicker" style="margin-top:16px;">Match your habits</div>'+
+      '<p class="card-note" style="margin:2px 0 4px;">Found '+s.habits.length+' '+(s.habits.length===1?'habit':'habits')+' in the file. Pick which one counts as each of yours.</p>'+
+      S.habits.map((h,i)=>slot(h.id,h.id==='h1'?'Your non-negotiable':'Habit '+(i+1))).join('')+
+      '<div class="imp-sum">'+(plan.fresh.length
+        ? '<b>'+plan.fresh.length+'</b> '+(plan.fresh.length===1?'day':'days')+' to bring over, from '+plan.fresh[0].date+' to '+plan.fresh[plan.fresh.length-1].date+'.'
+        : 'Nothing new to bring over with this matching.')+
+        (plan.skipped ? ' '+plan.skipped+' '+(plan.skipped===1?'day is':'days are')+' already in your log and will be left alone.' : '')+
+        (plan.tooOld ? ' '+plan.tooOld+' '+(plan.tooOld===1?'day is':'days are')+' more than a year old and won’t come over.' : '')+'</div>'+
+      '<div class="row" style="gap:8px;margin-top:12px;"><button class="btn" id="impGoBtn"'+(plan.fresh.length?'':' disabled')+'>Bring these days over</button><button class="btn ghost" id="impCancelBtn">Cancel</button></div></div>';
+  }
+  html += '<div class="imp-manual"><label for="impStreak">No file? Enter the streak you’re carrying over</label>'+
+    '<div class="row" style="gap:8px;align-items:center;"><input type="number" id="impStreak" min="1" max="'+IMPORT_STREAK+'" inputmode="numeric" placeholder="Days in a row (up to '+IMPORT_STREAK+')" style="flex:1;min-width:120px;">'+
+    '<button class="btn ghost" id="impStreakBtn">Add these days</button></div>'+
+    '<div class="helptext" style="margin:8px 0 0;">Adds that many days, ending yesterday, with your current habits done. Be honest with it: it’s your arc.</div></div>';
+  return html;
+}
+function refreshImportBox(){ const el = document.getElementById('impBox'); if(el){ el.innerHTML = importBoxHtml(); wireImportBox(); } }
+function wireImportBox(){
+  const file = document.getElementById('impFile');
+  if(file) file.addEventListener('change', async ()=>{
+    const f = file.files && file.files[0]; if(!f) return;
+    if(f.size > 5*1024*1024){ importState = {error:'That file is too big. Exports are usually well under 5 MB.'}; return refreshImportBox(); }
+    try { const text = await f.text(); if (!file.isConnected) return; importState = parseImport(text); }
+    catch (_) { if (!file.isConnected) return; importState = {error:'Could not read that file. Export it as CSV and try again.'}; }
+    refreshImportBox();
+  });
+  document.querySelectorAll('[data-imp-map]').forEach(sel=>sel.addEventListener('change', ()=>{ importState.map[sel.dataset.impMap] = sel.value; refreshImportBox(); }));
+  const go = document.getElementById('impGoBtn');
+  if(go) go.addEventListener('click', ()=>{
+    const plan = importPlan(); if(!plan.fresh.length) return;
+    try { addImportedDays(plan.fresh); } catch (_) { toast("Could not save these days. Storage may be full."); return; }
+    importState = null;
+    setupOpen.add("more"); renderSetup();
+    toast('Brought over '+plan.fresh.length+' '+(plan.fresh.length===1?'day':'days')+'. Your streak and rank are updated.');
+  });
+  const cancel = document.getElementById('impCancelBtn');
+  if(cancel) cancel.addEventListener('click', ()=>{ importState = null; refreshImportBox(); });
+  const sb = document.getElementById('impStreakBtn');
+  if(sb) sb.addEventListener('click', ()=>{
+    const n = Math.floor(Number(document.getElementById('impStreak').value));
+    if(!(n >= 1 && n <= IMPORT_STREAK)){ toast('Enter a number of days from 1 to '+IMPORT_STREAK+'. For more, upload an export.'); return; }
+    const have = new Set(Object.keys(S.log)), t = todayStr(), list = [];
+    for(let i=1;i<=n;i++){ const d = shiftDayStr(t,-i); if(!have.has(d)) list.push({date:d, ...Object.fromEntries(S.habits.map(h=>[h.id,true]))}); }
+    if(!list.length){ toast('Those days are already in your log.'); return; }
+    if(!confirm('Add '+list.length+' full-clear '+(list.length===1?'day':'days')+' ending yesterday? Days you already logged here stay as they are.')) return;
+    try { addImportedDays(list); } catch (_) { toast("Could not save these days. Storage may be full."); return; }
+    setupOpen.add("more"); renderSetup();
+    toast('Added '+list.length+' '+(list.length===1?'day':'days')+'. Your streak and rank are updated.');
+  });
+}
+
+
 /* ----- setup ----- */
 const setupOpen = new Set(); /* which folded Setup groups are open, kept across redraws */
 function renderSetup() {
   setTabs("setup");
-  const group = (key, icon, title, hint, body) =>
-    `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon">${icon}</span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
+  const setupIcons = {
+    start: '<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>',
+    reminders: '<path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/>',
+    newarc: '<path d="M19 11a7 7 0 0 0-12-4L4 10m0-5v5h5m-4 3a7 7 0 0 0 12 4l3-3m0 5v-5h-5"/>',
+    more: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/>',
+  };
+  const group = (key, title, hint, body) =>
+    `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${setupIcons[key]}</svg></span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
   const more = (title, body) => `<details class="guide-more"><summary>${title}</summary><p>${body}</p></details>`;
   screen.innerHTML = `
     <h1>Setup</h1>
@@ -1267,12 +1549,12 @@ function renderSetup() {
       ${S.habits.map((h) => habitCardHTML(h)).join("")}
     </div>
     <button class="btn ghost" id="addHabit"${S.habits.length >= 6 ? " hidden" : ""}>+ Add a habit</button>
-    <button class="btn" id="saveHabits" style="margin-top:10px">Save habits</button>
-    ${group("start", "\u{1F4D6}", "Start here", "How the whole thing works", `
+    <button class="btn" id="saveHabits" style="margin:10px 0 12px">Save habits</button>
+    ${group("start", "Start here", "How the whole thing works", `
       <p class="guide-lead">Pick your coach, check off your habits every day, and let your rank, XP and character grow from what you actually do.</p>
       <h2>Get started</h2>
       <ol>
-        <li><b>Pick your coach</b><p>On <b>Roster</b>. Each coach has their own voice, ranks and quotes.</p></li>
+        <li><b>Choose an archetype</b><p>Open <b>Start a new arc</b> below to change it.</p></li>
         <li><b>Check off today's habits</b><p>On <b>Progress</b>, under Today's habits.</p></li>
         <li><b>Keep your streak</b><p>Clear everything due before the day ends.</p></li>
       </ol>
@@ -1286,25 +1568,27 @@ function renderSetup() {
       ${more("Ranks", "Full-clear days move you up your coach's ranks. The ring on Progress shows how close you are to the next one.")}
       ${more("XP and levels", "Every check-off earns XP. The XP bar on Progress fills as you go.")}
       ${more("Your character", "Discipline, Consistency, Courage and Focus grow from what you do, not what you plan.")}
-      ${more("Your coach", "Your coach texts you in their own voice on Chat and reacts when you check in. Switch coaches any time on Roster.")}
+      ${more("Your coach", "Your coach texts you in their own voice on Chat and reacts when you check in.")}
     `)}
-    ${group("reminders", "\u{1F514}", "Coach check-ins", "Texts from your coach", `
-      <div class="set-row">
-        <div class="txt">Coach check-ins
-          <small>Your coach texts you in their own voice. On iPhone: Share &gt; Add to Home Screen first, then allow notifications. Timed sends need the native app; this shows the feel.</small>
-        </div>
-        <button class="toggle ${S.textsOn ? "on" : ""}" id="texttoggle-setup" aria-label="toggle texts"><i></i></button>
-      </div>
-    `)}
-    ${group("more", "\u2699\uFE0F", "More", "Start the demo over", `
-      <p>This prototype runs on demo data stored on this device.</p>
-      <button class="btn ghost" id="resetdemo">Reset demo data</button>
-    `)}
+    ${group("reminders", "Reminders", "Daily nudge, your own reminders, calendar", setupReminderHTML())}
+    ${group("newarc", "Start a new arc", "Change your archetype or go back to Week 1", `
+      <p>Want a clean slate or a different archetype? Start at Week 1 and keep your coach, habits, goals, notes and reminder settings. Or switch archetypes without losing progress.</p>
+      <button type="button" class="btn" id="newArcBtn">Start a new arc</button>`)}
+    ${group("more", "More", "Bring over past progress, erase everything", `
+      <h2>Bring over past progress</h2>
+      <p>Coming from another habit tracker? Imported days count toward your streak, full clears and rank.</p>
+      <div class="setup-box" id="impBox"></div>
+      <h2>Erase everything</h2>
+      <div class="setup-box"><p>Clears your local log, habits, character, goals, notes and proof on this device. To keep your habits and go back to Week 1, use Start a new arc instead.</p>
+      <button type="button" class="btn ghost danger" id="wipeBtn">Erase everything</button></div>`)}
+    <dialog id="setupDialog" class="setup-dialog"></dialog>
   `;
   document.querySelectorAll("#screen details.set-group").forEach((d) =>
     d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
-  document.getElementById("texttoggle-setup").onclick = () => flipTexts(renderSetup);
-  document.getElementById("resetdemo").onclick = () => { seedDemo(); toast("Demo data reset"); renderSetup(); };
+  wireSetupReminders();
+  refreshImportBox();
+  document.getElementById("newArcBtn").onclick = openNewArc;
+  document.getElementById("wipeBtn").onclick = askErase;
   wireSchedFields(document.getElementById("habitCards"));
   document.getElementById("saveHabits").onclick = () => {
     const next = [];
@@ -1446,71 +1730,12 @@ function coachReply(text) {
   if (/(thank|thanks|thx)/.test(t)) return pick(["Anytime. That's what a coach is for.", "You did the work. I just watched.", "Thank yourself tomorrow by showing up again."]);
   if (/(skip|miss|later|tomorrow)/.test(t)) return "Tomorrow is where streaks go to die. Five minutes, right now. Then you can tell me about it.";
   if (/(done|finished|completed|did it)/.test(t)) return pick(c.complete);
-  if (/(who are you|your name)/.test(t)) return `I'm ${c.name}. ${c.tagline}. And yes, I'm a placeholder - the real roster comes later.`;
+  if (/(who are you|your name)/.test(t)) return `I'm ${c.name}. ${c.tagline}.`;
   return pick([
     "Noted. Now - how are today's habits looking?",
     "I hear you. One check-in at a time.",
     `Good talk. The ${S.goal ? "quest for \"" + S.goal + "\"" : "quest"} continues.`,
   ]);
-}
-
-/* ----- roster ----- */
-function renderRoster() {
-  setTabs("roster");
-  const ranks = ["S", "A", "B", "C"];
-  screen.innerHTML = `
-    <h1>Roster</h1>
-    <p class="sub">New coaches unlock as you earn them. Locked silhouettes keep the mystery. All placeholder characters.</p>
-    ${ranks.map((r) => {
-      const cards = ROSTER.filter((x) => x.rank === r);
-      if (!cards.length) return "";
-      return `<div class="rank-h"><b>${r}</b> rank</div><div class="grid">${cards.map((x) => {
-        if (x.id === "starter") {
-          return `<div class="rcard owned">${avatarHTML(coach(), "md")}<div class="n">${coach().name}</div><div class="u">Your coach</div></div>`;
-        }
-        if (x.unlock.type === "free") {
-          return `<div class="rcard owned" data-id="${x.id}">
-            ${avatarHTML(x, "md", false)}
-            <div class="n">${x.name}</div>
-            <div class="u">Included</div>
-          </div>`;
-        }
-        return `<div class="rcard" data-id="${x.id}">
-          ${avatarHTML(x, "md", true)}
-          <div class="n">${x.name === "???" ? "???" : x.name}</div>
-          <div class="u">&#11088; ${x.unlock.label}</div>
-        </div>`;
-      }).join("")}</div>`;
-    }).join("")}
-`;
-  document.querySelectorAll(".rcard[data-id]").forEach((el) => (el.onclick = () => {
-    const x = ROSTER.find((r) => r.id === el.dataset.id);
-    if (x.unlock.type === "earned") { toast(`Locked. Earn it: ${x.unlock.label}.`); return; }
-    toast(`${x.name} is on your roster.`);
-  }));
-}
-/* The upgrade sheet: one overlay, every tier, prices and checkout plug in from PAYMENTS. */
-function openUpgrade() {
-  const el = document.createElement("div");
-  el.className = "note-editor upgrade-sheet";
-  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Unlock more coaches");
-  el.innerHTML = `<div class="ne-bar"><button type="button" class="ne-back" data-up-close>\u2039 Roster</button><button type="button" class="ne-done" data-up-close>Done</button></div>
-    <div class="up-body">
-      <h1>Unlock more coaches</h1>
-      <p class="gal-sub">One purchase per pack, yours to keep. Checkout runs on Stripe - prices and checkout links plug in the moment they are set, so nothing below can charge you yet.</p>
-      ${PAYMENTS.products.map((p) => `
-        <div class="tier-row${S.plan && S.plan.tier === p.id ? " current" : ""}">
-          <div class="tier-txt"><b>${p.name}</b><span>${p.blurb}</span></div>
-          <div class="tier-buy"><div class="tier-price">${priceText(p)}</div>
-          ${p.checkoutUrl
-            ? `<a class="btn" href="${p.checkoutUrl}" target="_blank" rel="noopener">Checkout</a>`
-            : `<button type="button" class="btn ghost" disabled>Checkout connects this week</button>`}</div>
-        </div>`).join("")}
-      <p class="gal-sub" style="margin-top:12px">Already bought on another device? Restoring purchases needs accounts, which land with the web-app backend.</p>
-    </div>`;
-  document.getElementById("app").appendChild(el);
-  document.body.style.overflow = "hidden";
-  el.querySelectorAll("[data-up-close]").forEach((b) => b.onclick = () => { el.remove(); document.body.style.overflow = ""; renderRoster(); });
 }
 
 /* ----- widget preview ----- */
@@ -1548,7 +1773,6 @@ function route() {
   if (r === "onboarding") return renderOnboarding();
   if (r === "reveal") return renderReveal();
   if (r === "chat") return renderChat();
-  if (r === "roster") return renderRoster();
   if (r === "setup") return renderSetup();
   if (r === "widget") return renderWidget();
   return renderHome();
@@ -1628,3 +1852,6 @@ document.addEventListener("click", (e) => {
 checkMiss();
 window.addEventListener("hashchange", route);
 route();
+
+setInterval(checkSetupReminders, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSetupReminders(); });
