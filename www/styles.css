@@ -521,7 +521,7 @@ header.top .heart { margin-left: auto; }
 .setup-box .proof-error, .setup-dialog .danger, .setup-box .danger { color:var(--danger); }
 .imp-sum { margin-top:12px; font-size:13.5px; line-height:1.5; color:var(--text-dim); }
 .imp-manual { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); }
-.setup-dialog { color:var(--text); background:var(--bg-elev); border:1px solid var(--border); border-radius:14px; padding:20px; width:calc(100% - 28px); max-width:460px; max-height:calc(100dvh - 36px); overflow:auto; box-shadow:0 20px 60px #0008; }
+.setup-dialog { margin:auto; color:var(--text); background:var(--bg-elev); border:1px solid var(--border); border-radius:14px; padding:20px; width:calc(100% - 28px); max-width:460px; max-height:calc(100dvh - 36px); overflow:auto; box-shadow:0 20px 60px #0008; }
 .setup-dialog::backdrop { background:#04060ab8; backdrop-filter:blur(6px); }
 .setup-dialog h2 { margin:0 0 6px; font-size:21px; }
 .setup-dialog p { margin:0 0 14px; color:var(--text-dim); font-size:14px; line-height:1.5; }
