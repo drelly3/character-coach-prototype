@@ -473,3 +473,17 @@ header.top .heart { margin-left: auto; }
 .arch-card span { display:block; color:var(--text); font-size:13px; margin-bottom:4px; line-height:1.4; }
 .arch-card small { color:var(--muted); font-size:12px; line-height:1.4; display:block; }
 .arch-card.sel { border-color:var(--accent); box-shadow:0 0 18px rgba(43,220,255,.25); }
+
+/* ----- onboarding: archetype emblems, quiz match, custom habits ----- */
+.arch-card { display:flex; gap:12px; align-items:center; }
+.arch-emblem { flex:0 0 58px; width:58px; }
+.arch-info { min-width:0; flex:1; }
+.match-badge { display:inline-block; font-family:var(--font-body); font-size:10px; font-weight:700; background:var(--accent); color:#06222b; border-radius:8px; padding:1px 7px; margin-left:6px; vertical-align:middle; }
+.custom-habit { display:flex; flex-direction:column; gap:8px; margin:10px 0 14px; padding:12px; background:var(--card); border-radius:14px; }
+.custom-habit input { width:100%; box-sizing:border-box; background:var(--card2); border:1px solid var(--border); border-radius:6px; color:var(--text); font:14px var(--font-body); padding:10px 12px; }
+.custom-habit input:focus { outline:none; border-color:var(--accent); }
+.tag-chip { font-size:12px; padding:6px 10px; }
+.quiz-q { font-family:var(--font-display); font-size:18px; line-height:1.35; margin:6px 0 12px; }
+.quiz-ans { display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+.quiz-a { background:var(--card); border:2px solid transparent; border-radius:14px; padding:12px 14px; cursor:pointer; color:var(--text); text-align:left; font-family:var(--font-body); font-size:14px; line-height:1.4; }
+.quiz-a:hover { border-color:var(--accent); }
