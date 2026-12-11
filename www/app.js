@@ -412,11 +412,12 @@ function avatarHTML(c, size, silhouette) {
   return `<div class="avatar ${size}"><img src="${c.img}" alt="${c.name}"></div>`;
 }
 function go(route) { location.hash = "#/" + route; }
+function streakFlame() { return '<span class="arc-emoji arc-fire" aria-hidden="true">🔥</span>'; }
 function setHeader() {
   const el = document.getElementById("headerBadge"); if (!el) return;
   if (!S.onboarded) { el.textContent = "Pick your coach"; return; }
   const c = coach();
-  el.innerHTML = `<b>${c.name}</b> &nbsp;&middot;&nbsp; <span class="flame"><svg class="fl" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4-3 6-3 10a3 3 0 0 0 6 0c0-1-.4-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-6 6-8 7-14z"/></svg> ${streak()}</span>`;
+  el.innerHTML = `<b>${c.name}</b> &nbsp;&middot;&nbsp; <span class="flame">${streakFlame()} ${streak()}</span>`;
 }
 function setTabs(active) {
   setHeader();
@@ -719,7 +720,7 @@ function renderHome() {
     <div class="daily-quote"><p class="q">\u201c${line}\u201d</p><div class="by">${c.name} \u00b7 your coach</div></div>
     ${rankCardHTML(c)}
     <div class="stat-row">
-      <div class="stat"><div class="num"><svg class="fl" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4-3 6-3 10a3 3 0 0 0 6 0c0-1-.4-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-6 6-8 7-14z"/></svg> ${streak()}</div><div class="lbl">Current streak</div></div>
+      <div class="stat"><div class="num">${streakFlame()} ${streak()}</div><div class="lbl">Current streak</div></div>
       <div class="stat"><div class="num">${longestStreak()}</div><div class="lbl">Longest streak</div></div>
       <div class="stat"><div class="num">${fullClearCount()}</div><div class="lbl">Full clears</div></div>
     </div>
@@ -1258,9 +1259,9 @@ function setupReminderHTML() {
   return `<h2>Daily reminder</h2><p>Get a notification if you haven't cleared today by this time. Keep Arc Tracker open for reminders, or use your calendar for reminders when it's closed.</p>
     <div class="setup-box">
       <label for="r_time">Reminder time</label><input type="time" id="r_time" value="${reminderTime()}" required>
-      ${warning ? `<p role="status">${warning}</p>` : `<p role="status" id="reminderState">${on ? 'Notifications are on for this device.' : ''}</p><div class="setup-row">${on ? '<button type="button" class="btn" id="pushSetBtn">Set</button><button type="button" class="btn ghost" id="pushOffBtn">Turn off</button>' : '<button type="button" class="btn" id="pushOnBtn">Turn on notifications</button>'}</div>`}
+      ${warning ? `<div class="rem-banner ${permission === 'denied' ? 'warn' : ''}" role="status">${warning}</div>` : `<p role="status" class="rem-state" id="reminderState">${on ? 'Notifications are on for this device.' : ''}</p><div class="setup-row">${on ? '<button type="button" class="btn" id="pushSetBtn">Set</button><button type="button" class="btn ghost" id="pushOffBtn">Turn off</button>' : '<button type="button" class="btn" id="pushOnBtn">Turn on notifications</button>'}</div>`}
     </div>
-    <h2>Your reminders</h2><div class="setup-box">${extras.length ? `<ul>${extras.join('')}</ul>` : '<p>No habit reminders yet. Set a time on a habit above and save your habits.</p>'}</div>
+    <h2>Your reminders</h2><div id="customRemBox"></div>${extras.length ? `<div class="setup-box"><strong>From your habits</strong><ul>${extras.join('')}</ul></div>` : ''}
     <div class="setup-box"><strong>Put it on your calendar</strong><p>A repeating daily event at your reminder time.</p><div class="setup-row"><a class="btn" id="calGoogleBtn" target="_blank" rel="noopener">Add to Google Calendar</a><button type="button" class="btn ghost" id="calFileBtn">Apple or Outlook (.ics file)</button></div></div>`;
 }
 function calendarTimes() {
@@ -1314,6 +1315,7 @@ async function checkSetupReminders() {
   const sent = S.sentReminders || [], entries = [];
   if (time === reminderTime() && !allDone(day)) entries.push(['daily','Daily reminder','Your arc isn\'t cleared yet.']);
   for (const h of S.habits) if (h.remind === time && !(S.log[day] || {})[h.id] && ((h.sched || {}).every !== 'days' || requiredOn(h, day))) entries.push([h.id,h.name,'Time for it. Check it off in Arc Tracker.']);
+  for (const r of customReminders()) if (r.on && r.time === time && r.days.includes(now.getDay())) entries.push(['custom-'+r.id,r.label,r.note || 'Time for your Arc Tracker reminder.']);
   const stateAtStart = S;
   sendingReminder = true;
   try {
@@ -1323,6 +1325,44 @@ async function checkSetupReminders() {
     }
   } finally { sendingReminder = false; }
 }
+/* The beta's day chips, reminder form, and per-reminder switches, stored on this device. */
+let editingReminder = null;
+const customReminders = () => Array.isArray(S.customReminders) ? S.customReminders : [];
+const arcDays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function displayReminderTime(time) {
+  const [h,m] = time.split(':').map(Number);
+  return Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(new Date(2000,0,1,h,m));
+}
+function renderCustomReminders() {
+  const box = document.getElementById('customRemBox'); if (!box) return;
+  const list = customReminders();
+  const form = r => `<div class="rem-form"><label for="remLabel">Reminder</label><input id="remLabel" maxlength="60" placeholder="Ex. Drink water" value="${escapeHtml(r?.label || '')}">
+    <label for="remNote">Note (optional)</label><input id="remNote" maxlength="120" placeholder="Ex. One full glass" value="${escapeHtml(r?.note || '')}">
+    <label for="remTime">Time</label><input type="time" id="remTime" value="${r?.time || '12:00'}"><div class="rem-days-label">Days</div><div class="rem-days">${arcDays.map((day,i)=>{const on = !r || r.days.includes(i);return `<button type="button" class="rem-day ${on?'on':''}" data-rem-day="${i}" aria-label="${day}" aria-pressed="${on}">${day[0]}</button>`;}).join('')}</div>
+    <div class="rem-actions"><button type="button" class="btn" id="remSave">Save</button><button type="button" class="linkbtn" id="remCancel">Cancel</button>${r?'<button type="button" class="linkbtn danger" id="remDelete">Delete</button>':''}</div><div id="remErr" role="alert" class="proof-error"></div></div>`;
+  box.innerHTML = `${S.remindersOn && notificationPermission()==='granted'?'':'<div class="rem-banner">Turn on notifications above and leave Arc Tracker open to receive reminders on this device.</div>'}
+    ${list.length?`<div class="setup-box rem-list">${list.map(r=> editingReminder===r.id ? form(r) : `<div class="rem-row ${r.on?'':'off'}"><button type="button" class="rem-main" data-rem-edit="${r.id}"><span class="rem-time">${displayReminderTime(r.time)}</span><span class="rem-txt"><b>${escapeHtml(r.label)}</b><span>${r.days.length===7?'Every day':r.days.map(i=>arcDays[i].slice(0,3)).join(', ')}${r.note?' · '+escapeHtml(r.note):''}</span></span></button><label class="rem-switch"><input type="checkbox" data-rem-on="${r.id}" ${r.on?'checked':''} aria-label="${escapeHtml(r.label)} on"><i></i></label></div>`).join('')}</div>`:''}
+    ${editingReminder==='new'?`<div class="setup-box">${form(null)}</div>`:list.length<8?'<button type="button" class="btn ghost" id="remAdd">+ Add a reminder</button>':'<p>Up to 8 reminders on this device.</p>'}`;
+  const on = (sel,fn) => { const x=box.querySelector(sel); if(x)x.onclick=fn; };
+  const close = () => { editingReminder=null; renderCustomReminders(); };
+  const update = next => { saveSetupState({...S,customReminders:next}); close(); };
+  const focus = () => box.querySelector('#remLabel')?.focus();
+  on('#remAdd',()=>{ editingReminder='new';renderCustomReminders();focus(); });
+  on('#remCancel',close);
+  on('#remDelete',()=>{ if(confirm('Delete this reminder?')) update(list.filter(r=>r.id!==editingReminder)); });
+  box.querySelectorAll('[data-rem-edit]').forEach(b=>b.onclick=()=>{ editingReminder=b.dataset.remEdit;renderCustomReminders();focus(); });
+  box.querySelectorAll('[data-rem-on]').forEach(b=>b.onchange=()=>update(list.map(r=>r.id===b.dataset.remOn?{...r,on:b.checked}:r)));
+  box.querySelectorAll('[data-rem-day]').forEach(b=>b.onclick=()=>b.setAttribute('aria-pressed',b.classList.toggle('on')));
+  on('#remSave',()=>{
+    const label=box.querySelector('#remLabel').value.trim(), note=box.querySelector('#remNote').value.trim(), time=box.querySelector('#remTime').value;
+    const days=[...box.querySelectorAll('[data-rem-day].on')].map(b=>Number(b.dataset.remDay)), err=box.querySelector('#remErr');
+    if(!label || !time || !days.length){err.textContent=!label?'Give the reminder a name.':!time?'Pick a time.':'Pick at least one day.';return;}
+    const creating=editingReminder==='new', old=list.find(r=>r.id===editingReminder), id=creating?crypto.randomUUID():editingReminder;
+    const entry={id,label,note,time,days,on:old?.on ?? true};
+    update(creating?[...list,entry]:list.map(r=>r.id===id?entry:r));
+  });
+}
+
 function openNewArc() {
   const dialog = document.getElementById('setupDialog');
   let pick = Object.hasOwn(ARCHETYPES,S.archetype) ? S.archetype : '';
@@ -1356,7 +1396,7 @@ function askErase() {
   dialog.querySelector('#wipeCancel').onclick = () => dialog.close();
   dialog.querySelector('#wipeConfirm').onclick = () => {
     saveSetupState(fresh()); ob = {step:0,coachFace:null,habits:[],customTag:'gym',answers:[],archetype:null};
-    importState=null; setupOpen.clear(); clearTimeout(showBanner._t); document.getElementById('notif-banner').classList.add('hidden');
+    importState=null; editingReminder=null; setupOpen.clear(); clearTimeout(showBanner._t); document.getElementById('notif-banner').classList.add('hidden');
     dialog.close(); go('onboarding'); window.scrollTo(0,0); toast('Arc Tracker is ready for a fresh start.');
   };
   dialog.showModal();
@@ -1531,14 +1571,9 @@ function wireImportBox(){
 const setupOpen = new Set(); /* which folded Setup groups are open, kept across redraws */
 function renderSetup() {
   setTabs("setup");
-  const setupIcons = {
-    start: '<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>',
-    reminders: '<path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/>',
-    newarc: '<path d="M19 11a7 7 0 0 0-12-4L4 10m0-5v5h5m-4 3a7 7 0 0 0 12 4l3-3m0 5v-5h-5"/>',
-    more: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/>',
-  };
+  const setupIcons = {start:'📖',reminders:'🔔',newarc:'🔁',more:'⚙️'};
   const group = (key, title, hint, body) =>
-    `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${setupIcons[key]}</svg></span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
+    `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon arc-emoji" data-icon="${key}" aria-hidden="true">${setupIcons[key]}</span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
   const more = (title, body) => `<details class="guide-more"><summary>${title}</summary><p>${body}</p></details>`;
   screen.innerHTML = `
     <h1>Setup</h1>
@@ -1586,6 +1621,7 @@ function renderSetup() {
   document.querySelectorAll("#screen details.set-group").forEach((d) =>
     d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
   wireSetupReminders();
+  renderCustomReminders();
   refreshImportBox();
   document.getElementById("newArcBtn").onclick = openNewArc;
   document.getElementById("wipeBtn").onclick = askErase;
