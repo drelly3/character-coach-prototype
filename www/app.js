@@ -73,7 +73,7 @@ const COACHES = {
     down: "Listen. Everyone who got strong had a day exactly like this one. Feel it, then do one small rep anyway. I'll be here.",
   },
   female: {
-    name: "Coach", c1: "#2BDCFF", c2: "#121826", img: "assets/3-coach-female.png",
+    name: "Coach", c1: "#2BDCFF", c2: "#121826", img: "assets/coach-female.png",
     tagline: "The strategist ten steps ahead",
     why: "You improve fastest when the plan is smart, not loud. Your coach reads your patterns and keeps you efficient.",
     intro: "I ran the numbers on you. High ceiling, inconsistent inputs. That's fixable. Follow the plan and your curve gets steep, fast.",
@@ -408,7 +408,7 @@ function renderOnboarding() {
       <p class="sub">Same daily texts and check-ins, your pick of face. You can reset and switch any time.</p>
       <div class="coach-pick" id="coachPick">
         <button class="coach-opt ${ob.coachFace === "female" ? "sel" : ""}" data-f="female" type="button">
-          <img src="assets/3-coach-female.png" alt="Coach">
+          <img src="assets/coach-female.png" alt="Coach">
           <b>Coach</b>
           <small>Female</small>
         </button>
@@ -458,7 +458,7 @@ function renderReveal() {
       <div class="reveal-arch">Your archetype: ${a.title}</div>
       ${avatarHTML(c, "lg")}
       <div class="reveal-name">${c.name}</div>
-      <div class="reveal-tag">${c.tagline}</div>
+      <div class="reveal-tag">${a.tag}</div>
       <div class="voice-card">${c.intro}</div>
       <p class="sub" style="margin-top:10px">${c.why}</p>
       <button class="btn" id="meet">Meet your coach</button>
@@ -469,15 +469,15 @@ function renderReveal() {
 /* ----- home: Today + Progress combined (Arc Tracker layouts) ----- */
 const RANK_MS = [0, 10, 25, 50, 100];
 const ARCHETYPES = {
-  freespirit: { title: "The Free Spirit", hue: 150, blurb: "Freedom over routine. You stay consistent when it feels like play.", females: ["Yuna", "Ginga", "Suzu"], ranks: ["Free Radical", "Jester", "Trickster", "Wildcard", "Nomad"] },
-  underdog: { title: "The Underdog", hue: 35, blurb: "Started at the bottom. Every rep is proof.", females: ["Rin", "Emi", "Fumi"], ranks: ["Last Pick", "Scrapper", "Contender", "Dark Horse", "Crownless"] },
-  believer: { title: "The Believer", hue: 300, blurb: "Gentle voice, steady faith. You grow by believing in the process.", females: ["Kanna", "Towa", "Mirei", "Yui"], ranks: ["Ember", "Kindled", "Devoted", "Radiant", "Saint"] },
-  commander: { title: "The Social Commander", hue: 230, blurb: "You win with people. Squads, roles and shared victories.", females: ["Runa", "Airi"], ranks: ["Ally", "Rally Point", "Squad Lead", "Captain", "Commander"] },
-  beacon: { title: "The Beacon", hue: 50, blurb: "You shine so the next step is never dark. Morale is your engine.", females: ["Akari", "Ruri", "Natsuki", "Mirai"], ranks: ["Spark", "Candle", "Lantern", "Beacon", "Sun"] },
-  reborn: { title: "The Reborn", hue: 340, blurb: "You have fallen before. This time the comeback is the story.", females: ["Kiri", "Sanae", "Mai", "Chie"], ranks: ["Ashes", "Reforged", "Tempered", "Second Wind", "Phoenix"] },
-  prodigy: { title: "The Prodigy", hue: 205, blurb: "Precision over volume. Smart plans, steep curves.", females: ["Aria", "Hijiri", "Tsumugi", "Hina"], ranks: ["Novice", "Climber", "Riser", "Breakthrough", "Prodigy"] },
-  relentless: { title: "The Relentless", hue: 14, blurb: "You never stop. Volume, patience and grit.", females: ["Banko", "Saki"], ranks: ["Recruit", "Grinder", "Warhorse", "Berserker", "Juggernaut"] },
-  strategist: { title: "The Strategist", hue: 260, blurb: "You win on the whiteboard before the work starts.", females: ["Shion", "Mitsuki", "Konomi", "Mao"], ranks: ["Pawn", "Planner", "Tactician", "Mastermind", "Grandmaster"] },
+  freespirit: { tag: "Consistency that feels like play", title: "The Free Spirit", hue: 150, blurb: "Freedom over routine. You stay consistent when it feels like play.", females: ["Yuna", "Ginga", "Suzu"], ranks: ["Free Radical", "Jester", "Trickster", "Wildcard", "Nomad"] },
+  underdog: { tag: "Every rep is proof", title: "The Underdog", hue: 35, blurb: "Started at the bottom. Every rep is proof.", females: ["Rin", "Emi", "Fumi"], ranks: ["Last Pick", "Scrapper", "Contender", "Dark Horse", "Crownless"] },
+  believer: { tag: "Quiet faith, steady growth", title: "The Believer", hue: 300, blurb: "Gentle voice, steady faith. You grow by believing in the process.", females: ["Kanna", "Towa", "Mirei", "Yui"], ranks: ["Ember", "Kindled", "Devoted", "Radiant", "Saint"] },
+  commander: { tag: "Shared victories count double", title: "The Social Commander", hue: 230, blurb: "You win with people. Squads, roles and shared victories.", females: ["Runa", "Airi"], ranks: ["Ally", "Rally Point", "Squad Lead", "Captain", "Commander"] },
+  beacon: { tag: "The light for the next step", title: "The Beacon", hue: 50, blurb: "You shine so the next step is never dark. Morale is your engine.", females: ["Akari", "Ruri", "Natsuki", "Mirai"], ranks: ["Spark", "Candle", "Lantern", "Beacon", "Sun"] },
+  reborn: { tag: "The comeback is the story", title: "The Reborn", hue: 340, blurb: "You have fallen before. This time the comeback is the story.", females: ["Kiri", "Sanae", "Mai", "Chie"], ranks: ["Ashes", "Reforged", "Tempered", "Second Wind", "Phoenix"] },
+  prodigy: { tag: "Steep curves, no wasted reps", title: "The Prodigy", hue: 205, blurb: "Precision over volume. Smart plans, steep curves.", females: ["Aria", "Hijiri", "Tsumugi", "Hina"], ranks: ["Novice", "Climber", "Riser", "Breakthrough", "Prodigy"] },
+  relentless: { tag: "Grit that outlasts the day", title: "The Relentless", hue: 14, blurb: "You never stop. Volume, patience and grit.", females: ["Banko", "Saki"], ranks: ["Recruit", "Grinder", "Warhorse", "Berserker", "Juggernaut"] },
+  strategist: { tag: "Ten steps ahead", title: "The Strategist", hue: 260, blurb: "You win on the whiteboard before the work starts.", females: ["Shion", "Mitsuki", "Konomi", "Mao"], ranks: ["Pawn", "Planner", "Tactician", "Mastermind", "Grandmaster"] },
 };
 const TRAITS = [
   { key: "discipline", name: "Discipline", from: "your first habit" },
