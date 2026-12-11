@@ -31,11 +31,12 @@ function gate(action, error, status) {
 .b{width:100%;max-width:360px;padding:24px;text-align:center}h1{font-size:22px;margin:0 0 8px}p{color:#9AA7BD;margin:0 0 20px}
 input{width:100%;box-sizing:border-box;padding:14px;border-radius:8px;border:1px solid #2BDCFF;background:#1D2638;color:#F4F7FB;font-size:16px;text-align:center}
 button{width:100%;margin-top:10px;padding:14px;border-radius:8px;border:1px solid #2BDCFF;background:#17404f;color:#2BDCFF;font-weight:700;font-size:15px}
-.e{color:#ff8a8a;margin-top:12px;font-size:14px}</style></head><body><form class="b" method="POST" action="${action}">
+.request{margin:20px 0 0}.request a{color:#2BDCFF}.e{color:#ff8a8a;margin-top:12px;font-size:14px}</style></head><body><form class="b" method="POST" action="${action}">
 <section id="promo-slot"><!-- promo video + highlights go here; public files live under /promo/ --></section>
 <h1>Enter your access key</h1><p>Arc Tracker is live. Enter your key to choose your Coach.</p>
 <input name="key" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" autofocus><button type="submit">Unlock</button>
-${error ? '<div class="e">That key did not work.</div>' : ""}</form></body></html>`;
+${error ? '<div class="e">That key did not work.</div>' : ""}
+<p class="request">Don't have a key yet? <a href="mailto:Contact@joinkaminari.com?subject=Arc%20Tracker%20access%20request">Request access</a>.</p></form></body></html>`;
   return new Response(html, { status: status || (error ? 401 : 200), headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }
 
