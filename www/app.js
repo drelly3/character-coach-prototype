@@ -446,7 +446,7 @@ function renderGate() {
   screen.innerHTML = `
     <div class="gate">
       <h1>Enter your access key</h1>
-      <p class="sub">This beta opens with a key. Your key came with your invite.</p>
+      <p class="sub">Arc Tracker is live. Enter your key to choose your Coach.</p>
       <form id="gateForm">
         <input id="gateKey" type="text" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
         <button class="btn" type="submit" style="width:100%;margin-top:10px">Unlock</button>
