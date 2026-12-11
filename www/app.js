@@ -1818,6 +1818,7 @@ function route() {
 function seedDemo() {
   const d = (n) => { const x = new Date(); x.setDate(x.getDate() - n); return todayStr(x); };
   S = {
+    ...fresh(),
     onboarded: true, goal: "Get stronger", archetype: "relentless", coachFace: "male",
     habits: [
       { id: "h1", name: HABIT_PRESETS[0].name, tag: HABIT_PRESETS[0].tag, sched: { every: "daily" }, remind: "" },
