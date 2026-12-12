@@ -534,10 +534,7 @@ function renderOnboarding() {
       S.goal = null;
       S.habits = ob.habits.map((h, k) => ({ id: "h" + (k + 1), name: h.name, tag: h.tag, sched: { every: "daily" }, remind: "" }));
       S.onboarded = true;
-      S.chat = [
-        { from: "coach", text: coach().hello },
-        { from: "coach", text: `Your first quest starts today. One habit done is a win. Tap the one you finish and I'll mark your arc.` },
-      ];
+      S.chat = [{ who: "coach", text: coachWelcome(), t: Date.now() }];
       S.unread = 1;
       save();
       go("reveal");
@@ -1718,60 +1715,133 @@ function weekDates() {
   return out;
 }
 
-/* ----- chat ----- */
-function renderChat() {
-  setTabs("chat");
+/* ----- chat (local tracker data only; no model or network call) ----- */
+function coachWelcome() {
+  return "Ask what you've logged, what's left today, or how to make a habit easier to start.";
+}
+function chatDisplayMessage(m, i) {
+  if (!m || typeof m !== "object") return null;
+  const sender = m.who || m.from || m.role;
+  const who = ["me", "user", "you"].includes(sender) ? "me" : "coach";
+  let text = [m.text, m.body, m.content].find((value) => typeof value === "string" && value.trim());
+  // This precise first-row shape was written by older onboarding with an undefined intro.
+  if (!text && i === 0 && m.from === "coach" && !m.who && m.text === undefined) text = coachWelcome();
+  if (!text) return null;
+  let time = "";
+  for (const raw of [m.t, m.timestamp, m.createdAt]) {
+    if (!((typeof raw === "number" && Number.isFinite(raw) && raw > 0) ||
+          (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T/.test(raw)))) continue;
+    const date = new Date(raw);
+    if (!Number.isFinite(date.getTime())) continue;
+    time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    break;
+  }
+  return { who, text, time };
+}
+function renderChat(restoreFocus = false) {
   S.unread = 0; save();
   setTabs("chat");
   const c = coach();
+  const messages = (Array.isArray(S.chat) ? S.chat : []).map(chatDisplayMessage).filter(Boolean);
   screen.innerHTML = `
     <div class="card coach-line" style="margin-bottom:16px">
       ${avatarHTML(c, "sm")}
-      <div><b>${c.name}</b><div class="sub" style="margin:0;font-size:12px">Texts like a friend. Reacts to your check-ins.</div></div>
+      <div><b>${c.name}</b><div class="sub" style="margin:0;font-size:12px">Uses the habits and check-ins saved on this device.</div></div>
     </div>
     <div class="thread" id="thread">
-      ${S.chat.map((m) => m.who === "me"
-        ? `<div class="msg me">${m.text}<span class="t">${new Date(m.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div>`
-        : `<div class="msg-row"><div class="avatar sm" style="width:28px;height:28px"><img src="${coach().img}" alt=""></div><div class="msg coach">${m.text}<span class="t">${new Date(m.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div></div>`).join("")}
+      ${messages.map((m) => {
+        const bubble = `<div class="msg ${m.who}" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(m.text)}${m.time ? `<span class="t">${escapeHtml(m.time)}</span>` : ""}</div>`;
+        return m.who === "me" ? bubble : `<div class="msg-row"><div class="avatar sm" style="width:28px;height:28px"><img src="${c.img}" alt=""></div>${bubble}</div>`;
+      }).join("")}
     </div>
-    <div id="typing"></div>`;
-  const composer = document.createElement("div");
-  composer.className = "composer";
-  composer.innerHTML = `<input id="cin" placeholder="Message ${c.name}..." autocomplete="off"><button id="csend">Send</button>`;
-  screen.appendChild(composer);
-  screen.scrollTop = screen.scrollHeight;
+    <div class="composer"><input id="cin" aria-label="Message Coach" placeholder="Message ${c.name}..." autocomplete="off" maxlength="600"><button id="csend" type="button">Send</button></div>`;
+  const input = document.getElementById("cin");
   const send = () => {
-    const inp = document.getElementById("cin");
-    const text = inp.value.trim();
+    const text = input.value.trim();
     if (!text) return;
-    S.chat.push({ who: "me", text, t: Date.now() });
+    const reply = coachReply(text);
+    const t = Date.now();
+    if (!Array.isArray(S.chat)) S.chat = [];
+    S.chat.push({ who: "me", text, t }, { who: "coach", text: reply, t });
     save();
-    inp.value = "";
-    renderChat();
-    document.getElementById("typing").innerHTML = `<div class="typing">${c.name} is typing...</div>`;
-    setTimeout(() => {
-      pushCoachMsg(coachReply(text));
-      S.unread = 0; save();
-      renderChat();
-    }, 900 + Math.random() * 900);
+    renderChat(true);
   };
   document.getElementById("csend").onclick = send;
-  document.getElementById("cin").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) send(); });
+  if (restoreFocus) input.focus({ preventScroll: true });
+  screen.scrollTop = screen.scrollHeight;
 }
 function coachReply(text) {
-  const t = text.toLowerCase();
-  const c = coach();
-  if (/(tired|exhausted|sore|busy|overwhelmed)/.test(t)) return "Rest is part of training, not the enemy of it. Do the small version today and call it honest work.";
-  if (/(sad|down|depressed|bad day|rough|hard|give up|quit)/.test(t)) return c.down;
-  if (/(thank|thanks|thx)/.test(t)) return pick(["Anytime. That's what a coach is for.", "You did the work. I just watched.", "Thank yourself tomorrow by showing up again."]);
-  if (/(skip|miss|later|tomorrow)/.test(t)) return "Tomorrow is where streaks go to die. Five minutes, right now. Then you can tell me about it.";
-  if (/(done|finished|completed|did it)/.test(t)) return pick(c.complete);
-  if (/(who are you|your name)/.test(t)) return `I'm ${c.name}. ${c.tagline}.`;
-  return pick([
-    "Noted. Now - how are today's habits looking?",
-    "I hear you. One check-in at a time.",
-    `Good talk. The ${S.goal ? "quest for \"" + S.goal + "\"" : "quest"} continues.`,
-  ]);
+  const t = text.toLowerCase().replace(/’/g, "'");
+  if (/\b(?:suicid\w*|self[- ]harm|kill myself|end my life|want to die|hurt myself)\b/.test(t)) {
+    return "I'm sorry you're going through this. If you might hurt yourself or are in immediate danger, call local emergency services now. If you can, tell someone you trust and ask them to stay with you or help you reach a crisis service.";
+  }
+  if (/\b(?:chest pain|chest tightness|can't breathe|cannot breathe|shortness of breath|passed out|heavy bleeding)\b/.test(t)) {
+    return "I can't assess these symptoms. If this is happening now, call local emergency services. Don't wait for a reply here.";
+  }
+  if (/\b(?:acl|mcl|meniscus|fractur\w*|sprain\w*|concussion|injur\w*|swoll\w*|swelling|numb\w*|bleed\w*|diagnos\w*|medic\w*|illness|fever|dizz\w*|faint\w*|pain|hurt\w*|chest tightness|shortness of breath|can't breathe|cannot breathe)\b/.test(t)) {
+    return "I can't assess an injury or give medical advice. If this is a new injury or you have pain, stop the activity and get advice from a healthcare professional. Get urgent help for severe symptoms. Your streak can wait.";
+  }
+  if (/^(?:thanks?(?: you)?|thx|ty)[.! ]*$/.test(t)) return "You're welcome.";
+  if (/\b(?:who are you|your name|what can you do)\b/.test(t)) return "I'm your local Arc Tracker coach. " + coachWelcome();
+
+  const habits = S.habits.filter((h) => h && typeof h.name === "string" && h.name.trim());
+  const day = todayStr();
+  const dayDone = (h, ds) => S.log[ds]?.[h.id] === true;
+  const hasLog = Object.values(S.log).some((entry) => habits.some((h) => entry?.[h.id] === true));
+  const todayDone = habits.filter((h) => dayDone(h, day));
+  const todayLeft = habits.filter((h) => requiredOn(h, day) && !dayDone(h, day));
+  const nameList = (xs) => xs.map((h) => h.name.trim()).join(", ");
+  // Match whole habit names or an unambiguous distinctive word, not a substring such as "read" in "already".
+  const words = (value) => value.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const spoken = words(t);
+  const phrase = " " + spoken.join(" ") + " ";
+  const filler = new Set(["every", "minutes", "daily", "habit", "after", "before", "today", "work", "session", "with"]);
+  const exact = habits.filter((h) => phrase.includes(" " + words(h.name).join(" ") + " "));
+  const partial = habits.filter((h) => words(h.name).some((w) => w.length >= 4 && !filler.has(w) && spoken.includes(w)));
+  const focus = exact.length === 1 ? exact[0] : !exact.length && partial.length === 1 ? partial[0] : null;
+  const status = (h, ds, label) => dayDone(h, ds) ? `${h.name} is logged for ${label}.`
+    : requiredOn(h, ds) ? `${h.name} is scheduled but not logged for ${label}.` : `${h.name} isn't required for ${label}.`;
+  const weeklyStatus = (h) => {
+    const wk = weekDates().filter(({ ds }) => ds <= day);
+    const done = wk.filter(({ ds }) => dayDone(h, ds)).length;
+    const s = h.sched || { every: "daily" };
+    if (h.id !== "h1" && s.every === "week") return `${h.name}: ${done} logged so far this week toward your goal of ${s.n || 3}.`;
+    if (h.id !== "h1" && s.every === "bonus") return `${h.name}: ${done} logged so far this week. It's a bonus habit, so there's no required target.`;
+    const due = wk.filter(({ ds }) => requiredOn(h, ds));
+    const loggedDue = due.filter(({ ds }) => dayDone(h, ds)).length;
+    return `${h.name}: ${loggedDue} of ${due.length} scheduled check-ins logged so far this week.${done > loggedDue ? ` ${done - loggedDue} extra logged off schedule.` : ""}`;
+  };
+  const dailyStatus = () => !habits.length ? "There are no habits set up yet. Add one in Setup and I can track its check-ins."
+    : `${todayDone.length ? "Logged today: " + nameList(todayDone) + "." : "Nothing is logged for today yet."} ${todayLeft.length ? "Still due: " + nameList(todayLeft) + "." : "Nothing required is left today."}`;
+  const plan = /\b(?:how (?:do|can|should) i|help|struggl\w*|putting off|busy|overwhelm\w*|tired|hard|stuck|easier|restart|forgot|can't get started|what should i do|can't get myself|make time)\b/.test(t);
+  const isWeekly = /\b(?:this week|weekly|week so far)\b/.test(t);
+  const isYesterday = /\byesterday\b/.test(t);
+  const target = focus || (plan && todayLeft.length === 1 ? todayLeft[0] : null);
+  if (/\b(?:streak|full clears|cleared days)\b/.test(t)) {
+    if (!hasLog) return "I don't see any check-ins for your current habits on this device yet, so there's no streak I can report.";
+    return `Current streak: ${streak()} days. Best: ${longestStreak()} days. ${dailyStatus()}`;
+  }
+  if (target && plan) {
+    const logFact = isWeekly ? weeklyStatus(target) : status(target, isYesterday ? yesterdayStr() : day, isYesterday ? "yesterday" : "today");
+    if (dayDone(target, day)) return `${logFact} It's already checked off today. If starting it is the hard part, write down what got you underway today and reuse that cue next time.`;
+    if (!requiredOn(target, day)) return `${logFact} It's not due today. To make the next session easier, tie it to something already on your calendar.`;
+    return `${logFact} For ${target.name}, pick when and where you'll start. Give yourself two minutes to set up the first step; that's a way in, not a substitute for the goal.`;
+  }
+  if (isWeekly && (focus || /\b(?:progress|report|summary|habits?|check-ins?|track(?:ed)?|log(?:ged)?|done|did|doing|complete|miss(?:ed)?)\b/.test(t))) {
+    return habits.length ? (focus ? weeklyStatus(focus) : habits.map(weeklyStatus).join(" ")) : dailyStatus();
+  }
+  if (focus && /\b(?:today|yesterday|log(?:ged)?|track(?:ed)?|done|did|check(?:ed)?|progress|due|left|miss(?:ed)?)\b/.test(t)) {
+    return status(focus, isYesterday ? yesterdayStr() : day, isYesterday ? "yesterday" : "today");
+  }
+  if (isYesterday && habits.length && /\b(?:log(?:ged)?|done|did|check(?:ed)?|progress|due|miss(?:ed)?)\b/.test(t)) {
+    const logged = habits.filter((h) => dayDone(h, yesterdayStr()));
+    return logged.length ? `Logged yesterday: ${nameList(logged)}.` : "No check-ins are logged for yesterday.";
+  }
+  if (plan) return habits.length ? `Which habit is getting stuck, and what's making it hard to start?${todayLeft.length ? " Still due today: " + nameList(todayLeft) + "." : ""}` : dailyStatus();
+  if (/\b(?:how am i doing|what(?:'s| is) left|what(?:'s| is) due|progress|check-ins|today's habits|today's plan|anything left|what did i (?:log|check off|finish)(?: today)?)\b/.test(t)) return dailyStatus();
+  if (focus) return status(focus, day, "today") + " Want to see this week's check-ins or plan the next one?";
+  return "I'm not sure how to help with that. If it's about your tracker, name a habit or ask what's logged today or this week.";
 }
 
 /* ----- widget preview ----- */
