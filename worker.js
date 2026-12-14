@@ -143,7 +143,11 @@ export default {
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "private, no-store");
     if (computeAsset && res.ok) out.headers.set("Content-Type","text/javascript; charset=utf-8");
-    if (computeAsset && /coach-compute\.mjs\/?$/i.test(canonicalPath) && res.ok) out.headers.set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; worker-src 'none'");
+    if (computeAsset && /coach-compute\.mjs\/?$/i.test(canonicalPath) && res.ok) {
+      // WebKit also checks worker-src for this module worker's static import.
+      const runtime = new URL(base + "/coach-runtime.mjs", url.origin).href;
+      out.headers.set("Content-Security-Policy", `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; worker-src ${runtime}`);
+    }
     // asset redirects (like /index.html to /) must keep the /arctracker prefix
     const loc = out.headers.get("Location");
     if (hasPrefix && loc && loc.startsWith("/") && !loc.startsWith("//")) out.headers.set("Location", base + loc);
