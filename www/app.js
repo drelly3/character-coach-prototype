@@ -757,6 +757,7 @@ function renderHome() {
     ${weeklyReviewHTML()}
     ${notesHTML()}
     ${supportHTML()}`;
+  scheduleSupportReminder();
   document.querySelectorAll("[data-recap]").forEach((b) => (b.onclick = () => showMonthRecap(b.dataset.recap)));
   maybeShowMonthRecap();
   document.querySelectorAll(".classic-habit-toggle").forEach((el) => (el.onclick = () => {
@@ -932,10 +933,42 @@ function supportHTML() {
   const d = PAYMENTS.donate;
   if (!d || !d.checkoutUrl) return "";
   return `<div class="card">
-    <h2 style="margin-top:0">Enjoying the app?</h2>
+    <h2 style="margin-top:0">Liking Arc Tracker?</h2>
     <p class="gal-sub">It's free, and everything is unlocked. If it helps you, chip in what you want - it keeps the project going.</p>
-    <button type="button" class="btn ghost" style="display:block;text-align:center;margin-top:8px" data-open-support>${d.label}</button>
+    <button type="button" class="btn ghost" style="display:block;text-align:center;margin-top:8px" data-open-support>Feel free to donate</button>
   </div>`;
+}
+
+const SUPPORT_WEEK = 7 * 24 * 60 * 60 * 1000;
+const SUPPORT_LAST_KEY = "cc-donation-nudge-v1";
+let supportReminderTimer = 0;
+let supportCheckedToday = "";
+function scheduleSupportReminder() {
+  if (!ACCESS.serverGated || !PAYMENTS.donate?.checkoutUrl || supportReminderTimer || supportCheckedToday === todayStr()) return;
+  supportReminderTimer = setTimeout(() => {
+    supportReminderTimer = 0;
+    if (document.hidden || !["", "#/home"].includes(location.hash) || document.querySelector("dialog[open], .note-editor")) return;
+    supportCheckedToday = todayStr();
+    const show = () => {
+      try {
+        const now = Date.now();
+        const last = Number(localStorage.getItem(SUPPORT_LAST_KEY)) || 0;
+        if ((last && now - last < SUPPORT_WEEK) || Math.random() >= 0.2) return;
+        localStorage.setItem(SUPPORT_LAST_KEY, String(now));
+      } catch { return; }
+      const dialog = document.createElement("dialog");
+      dialog.className = "arc-utility-dialog";
+      dialog.setAttribute("aria-labelledby", "donationReminderTitle");
+      dialog.innerHTML = `<h2 id="donationReminderTitle">Liking Arc Tracker?</h2><p>Arc Tracker is free. If it helps you, feel free to donate. Any amount helps keep it going.</p><div class="arc-utility-actions"><button class="btn ghost" type="button" data-nudge-close autofocus>Not now</button><button class="btn" type="button" data-nudge-donate>Donate</button></div>`;
+      document.body.append(dialog);
+      dialog.addEventListener("close", () => dialog.remove(), {once:true});
+      dialog.querySelector("[data-nudge-close]").onclick = () => dialog.close();
+      dialog.querySelector("[data-nudge-donate]").onclick = () => { dialog.close(); openSupport(); };
+      dialog.showModal();
+    };
+    if (navigator.locks) navigator.locks.request("arc-donation-reminder", show).catch(() => {});
+    else show();
+  }, 18000);
 }
 
 /* Support sheet: an in-app, app-styled pop-up for donations, opened from the top-bar
@@ -1649,6 +1682,31 @@ function wireImportBox(){
 }
 
 
+const APP_TOUR = [
+  ["Check off your habits", "In Progress, tap a habit when it's done. Add a proof photo to check off your non-negotiable. Use Add photos of your day for pictures that don't count toward a habit."],
+  ["Watch your arc grow", "Progress shows your streak, XP and rank. Full-clear days move you up the ranks. Your arc gallery keeps your photos together."],
+  ["Talk to your coach", "In Chat, ask about your habits, what's due, or your progress."],
+  ["Make it yours", "In Setup, name your habits, set their schedules and manage reminders. You can take this tour again anytime."]
+];
+function openAppTour() {
+  if (document.querySelector("dialog[open]")) return;
+  const tour = document.createElement("dialog");
+  tour.className = "arc-utility-dialog";
+  tour.setAttribute("aria-labelledby", "appTourTitle");
+  let step = 0;
+  const redraw = () => {
+    const [title, body] = APP_TOUR[step];
+    tour.innerHTML = `<p class="arc-tour-step">Arc Tracker tour · ${step + 1} of ${APP_TOUR.length}</p><h2 id="appTourTitle">${title}</h2><p>${body}</p><div class="arc-utility-actions"><button class="btn ghost" type="button" data-tour-close>Close</button>${step ? `<button class="btn ghost" type="button" data-tour-back>Back</button>` : ""}<button class="btn" type="button" data-tour-next autofocus>${step + 1 === APP_TOUR.length ? "Done" : "Next"}</button></div>`;
+    tour.querySelector("[data-tour-close]").onclick = () => tour.close();
+    if (step) tour.querySelector("[data-tour-back]").onclick = () => { step--; redraw(); };
+    tour.querySelector("[data-tour-next]").onclick = () => { if (step + 1 === APP_TOUR.length) tour.close(); else { step++; redraw(); } };
+    if (tour.open) tour.querySelector("[data-tour-next]").focus();
+  };
+  redraw(); document.body.append(tour);
+  tour.addEventListener("close", () => tour.remove(), {once:true});
+  tour.showModal();
+}
+
 /* ----- setup ----- */
 const setupOpen = new Set(); /* which folded Setup groups are open, kept across redraws */
 function renderSetup() {
@@ -1660,6 +1718,7 @@ function renderSetup() {
   screen.innerHTML = `
     <h1>Setup</h1>
     <div class="sub">Everything about your arc, in one place.</div>
+    <button class="btn ghost setup-tour-entry" type="button" id="setupTourBtn">Take a tour</button>
     <h2>Your habits</h2>
     <p class="gal-sub">Your non-negotiable is the one thing you do every day, no matter what. The rest run on the schedule you set here.</p>
     <div id="habitCards">
@@ -1703,6 +1762,7 @@ function renderSetup() {
   `;
   document.querySelectorAll("#screen details.set-group").forEach((d) =>
     d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
+  document.getElementById("setupTourBtn").onclick = openAppTour;
   wireSetupReminders();
   renderCustomReminders();
   refreshImportBox();
@@ -2138,12 +2198,52 @@ if (planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
   save();
   if (params.get("unlocked")) setTimeout(() => toast("Purchase confirmed - your coaches are unlocked"), 600);
 }
-/* top-bar heart: opens the same in-app support sheet as the Home card,
-   single source in PAYMENTS.donate */
+// Keep the layout inside Safari's visible viewport as its browser bar expands/collapses.
+const arcLayout = document.createElement("style");
+arcLayout.textContent = `
+#app { height:100vh; height:100dvh; height:var(--arc-viewport-height,100dvh); }
+#screen { min-height:0; }
+#tabbar, header.top { flex-shrink:0; }
+#tabbar { padding-bottom:max(8px,env(safe-area-inset-bottom,0px)); }
+header.top .headline-badge { clip-path:none; border-radius:7px; white-space:nowrap; }
+header.top .brand { min-width:0; gap:6px; }
+header.top .word { font-size:clamp(13px,4.6vw,19px); white-space:nowrap; }
+header.top .donate-entry { margin-left:auto; flex:none; display:inline-flex; align-items:center; min-height:34px; padding:4px 7px; border:1px solid var(--border); border-radius:7px; font:600 12px var(--font-body); text-decoration:none; color:var(--gold); }
+#app > #notif-banner { position:relative; inset:auto; transform:none; align-self:center; flex-shrink:0; animation:fadein .2s ease; margin:5px 0; }
+header.top { position:relative; gap:8px; }
+@media (max-width:360px) { header.top { padding-inline:11px; } header.top .headline-badge { font-size:11px; padding-inline:6px; gap:3px; } }
+.rank-head { min-width:0; }
+.rank-head > div:last-child { min-width:0; overflow-wrap:anywhere; }
+.setup-tour-entry { margin:12px 0 2px; }
+.arc-utility-dialog { width:min(calc(100% - 32px),420px); max-height:calc(100% - 32px); margin:auto; padding:20px; color:var(--text); background:var(--card); border:1px solid var(--border); border-radius:12px; }
+.arc-utility-dialog::backdrop { background:rgba(6,9,16,.72); }
+.arc-utility-dialog p { color:var(--muted); margin-bottom:12px; }
+.arc-utility-dialog .arc-tour-step { color:var(--gold); font-size:12px; }
+.arc-utility-actions { display:flex; gap:8px; margin-top:16px; }
+`;
+document.head.append(arcLayout);
+const coachBanner = document.getElementById("notif-banner");
+if (coachBanner) document.getElementById("app").insertBefore(coachBanner, screen);
+const appViewport = window.visualViewport;
+if (appViewport) {
+  const fitViewport = () => {
+    if (Math.abs(appViewport.scale - 1) < .01) document.documentElement.style.setProperty("--arc-viewport-height", `${Math.floor(appViewport.height)}px`);
+    else document.documentElement.style.removeProperty("--arc-viewport-height");
+  };
+  appViewport.addEventListener("resize", fitViewport, {passive:true});
+  window.addEventListener("pageshow", fitViewport);
+  fitViewport();
+}
 const supportLink = document.getElementById("supportLink");
 if (supportLink) {
-  if (PAYMENTS.donate && PAYMENTS.donate.checkoutUrl) supportLink.setAttribute("data-open-support", "");
-  else supportLink.style.display = "none";
+  if (PAYMENTS.donate?.checkoutUrl) {
+    supportLink.textContent = "Donate";
+    supportLink.className = "donate-entry";
+    supportLink.href = PAYMENTS.donate.checkoutUrl;
+    supportLink.removeAttribute("aria-label");
+    supportLink.title = "Donate to support Arc Tracker";
+    supportLink.setAttribute("data-open-support", "");
+  } else supportLink.style.display = "none";
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-open-support]");
