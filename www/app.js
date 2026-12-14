@@ -275,6 +275,7 @@ function fresh() {
   return {
     onboarded: false, goal: null, habits: [], archetype: null, coachFace: null,
     xp: 0, log: {}, /* "2026-12-05": {habitId: true} */
+    habitPhotos: {}, /* date: { optional habit ID: image data URL } */
     proofs: {}, /* "2026-12-05": dataURL of the non-negotiable's photo */
     recapsSeen: [], /* month keys whose pictures review already played */
     chat: [], unread: 0, missedNotedFor: null, textsOn: false,
@@ -725,7 +726,7 @@ function renderHome() {
       <div class="heatgrid">${heatHTML(30)}</div></div>
     ${profileHTML()}
     <h2>Today's habits</h2>
-    <p class="gal-sub">Tap a habit when it's done. Your non-negotiable needs proof: add a photo and it checks off (+2 XP). It lands in your arc gallery below.</p>
+    <p class="gal-sub">Tap a habit when it's done. Your non-negotiable needs proof: add a photo and it checks off (+2 XP). Photos are optional for the other habits and also appear in your arc gallery below.</p>
     ${S.habits.map((h) => habitRowHTML(h, day, ds)).join("")}
     <div class="card" style="margin-top:16px">
       <div class="xp-row"><span><b>${S.xp} XP</b></span><span>${S.goal || ""}</span></div>
@@ -756,7 +757,6 @@ function renderHome() {
   maybeShowMonthRecap();
   document.querySelectorAll(".habit").forEach((el) => (el.onclick = () => {
     const id = el.dataset.hab;
-    S.log[ds] = S.log[ds] || {};
     if (id === "h1") {
       if (!el.classList.contains("done")) {
         /* the non-negotiable only checks off with proof: a tap asks for the photo instead */
@@ -768,6 +768,7 @@ function renderHome() {
       delete S.proofs[ds];
       save(); renderHome(); return;
     }
+    S.log[ds] = S.log[ds] || {};
     S.log[ds][id] = !S.log[ds][id];
     if (S.log[ds][id]) {
       S.xp += 10;
@@ -778,6 +779,14 @@ function renderHome() {
   }));
   document.querySelectorAll("[data-proof]").forEach((inp) => (inp.onchange = () => {
     if (inp.files && inp.files[0]) addProof(ds, inp.files[0]);
+  }));
+  document.querySelectorAll("[data-habit-photo]").forEach(inp => (inp.onchange = () => {
+    if (inp.files?.[0]) addHabitPhoto(ds, inp.dataset.habitPhoto, inp.files[0]);
+  }));
+  document.querySelectorAll("[data-habit-photo-remove]").forEach(btn => (btn.onclick = () => {
+    const photos = {...S.habitPhotos?.[ds]};
+    delete photos[btn.dataset.habitPhotoRemove];
+    saveHabitPhotos(ds, photos);
   }));
   const proofRemove = document.querySelector("[data-proof-remove]");
   if (proofRemove) proofRemove.onclick = () => { delete S.log[ds].h1; delete S.proofs[ds]; save(); renderHome(); };
@@ -815,12 +824,18 @@ function habitRowHTML(h, day, ds) {
     </div>
     <div class="proof-row">${row}</div>`;
   }
+  const image = S.habitPhotos?.[ds]?.[h.id];
+  const habitID = escapeHtml(h.id), habitName = escapeHtml(h.name);
+  const pickPhoto = `<input type="file" accept="image/*" data-habit-photo="${habitID}" aria-label="${image ? "Replace photo for" : "Add optional photo for"} ${habitName}" hidden>`;
+  const photoRow = image
+    ? `<img class="proof-thumb" src="${escapeHtml(image)}" alt="Photo for ${habitName}"><label class="proof-link">Replace photo${pickPhoto}</label><button type="button" class="proof-link" data-habit-photo-remove="${habitID}" aria-label="Remove photo for ${habitName}">Remove</button>`
+    : `<label class="proof-add">+ Add photo <span>(optional)</span>${pickPhoto}</label>`;
   const sched = schedText(h);
   return `<div class="habit ${done ? "done" : ""}" data-hab="${h.id}">
     <div class="box">&#10003;</div>
     <div class="name">${escapeHtml(h.name)}${sched ? `<small class="nn-sub">${sched}</small>` : ""}</div>
     ${pill}
-  </div>`;
+  </div><div class="proof-row">${photoRow}</div>`;
 }
 /* proof photos are scaled down and kept on this device, one per day */
 function addProof(ds, file) {
@@ -842,6 +857,41 @@ function addProof(ds, file) {
     img.src = reader.result;
   };
   reader.readAsDataURL(file);
+}
+function saveHabitPhotos(ds, photos) {
+  const previous = S.habitPhotos;
+  S.habitPhotos = {...previous};
+  if (Object.keys(photos).length) S.habitPhotos[ds] = photos;
+  else delete S.habitPhotos[ds];
+  try { save(); } catch {
+    S.habitPhotos = previous;
+    toast("Couldn't save the photo. Try a smaller image or free some space.");
+    return;
+  }
+  if (!location.hash || location.hash === "#/home") renderHome();
+}
+function addHabitPhoto(ds, id, file) {
+  const state = S;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    if (S !== state || !S.habits.some(h => h.id === id && h.id !== "h1")) return;
+    try {
+      const scale = Math.min(1, 480 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      saveHabitPhotos(ds, {...S.habitPhotos?.[ds], [id]:canvas.toDataURL("image/jpeg", 0.72)});
+    } catch { toast("Couldn't save that image. Try a different photo."); }
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast("Couldn't open that image. Try a different photo."); };
+  img.src = url;
+}
+function habitPictures(ds) {
+  const photos = Object.values(S.habitPhotos?.[ds] || {});
+  return S.proofs[ds] ? [S.proofs[ds], ...photos] : photos;
 }
 /* Small, optional donation card on Home. Points at the pay-what-you-want Stripe
    link in PAYMENTS.donate; renders only while that URL is set. */
@@ -930,7 +980,7 @@ function openSupport() {
 const ymOf = (d) => d.slice(0, 7);
 function shiftDayStr(ds, n) { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return todayStr(d); }
 function monthName(ym, withYear) { return new Date(ym + "-15T12:00:00").toLocaleDateString([], withYear ? { month: "long", year: "numeric" } : { month: "long" }); }
-function pastMonths() { const now = ymOf(todayStr()); return [...new Set(Object.keys(S.log).map(ymOf))].filter((m) => m < now).sort().reverse(); }
+function pastMonths() { const now = ymOf(todayStr()); return [...new Set([...Object.keys(S.log), ...Object.keys(S.habitPhotos || {})].map(ymOf))].filter((m) => m < now).sort().reverse(); }
 function monthStats(ym) {
   const days = Object.keys(S.log).filter((d) => ymOf(d) === ym && S.habits.some((h) => S.log[d][h.id])).sort();
   let best = 0, run = 0, prev = null;
@@ -939,14 +989,14 @@ function monthStats(ym) {
     prev = d;
     if (ymOf(d) === ym) best = Math.max(best, run);
   });
-  return { logged: days.length, clears: days.filter(allDone).length, best, proofs: days.filter((d) => S.proofs[d]) };
+  return { logged: days.length, clears: days.filter(allDone).length, best, proofs: [...new Set([...days, ...Object.keys(S.habitPhotos || {}).filter(d => ymOf(d) === ym)])].sort().flatMap(habitPictures) };
 }
 function monthRecapHTML(ym) {
   const m = monthStats(ym);
   const shown = m.proofs.slice(0, 12), extra = m.proofs.length - shown.length;
   const mosaic = shown.length
-    ? `<div class="recap-grid${shown.length > 9 ? " dense" : ""}">${shown.map((d, i) => `<img src="${S.proofs[d]}" alt="" style="animation-delay:${(0.15 + i * 0.05).toFixed(2)}s">`).join("")}${extra > 0 ? `<span class="recap-more">+${extra}</span>` : ""}</div>`
-    : "<p class=\"gal-sub\">No proof photos this month. Add a photo to your non-negotiable and next month\u2019s review fills with your days.</p>";
+    ? `<div class="recap-grid${shown.length > 9 ? " dense" : ""}">${shown.map((photo, i) => `<img src="${escapeHtml(photo)}" alt="" style="animation-delay:${(0.15 + i * 0.05).toFixed(2)}s">`).join("")}${extra > 0 ? `<span class="recap-more">+${extra}</span>` : ""}</div>`
+    : "<p class=\"gal-sub\">No proof photos this month. Add a habit photo and next month\u2019s review fills with your days.</p>";
   const stat = (n, l) => `<div class="recap-stat"><b>${n}</b><span>${l}</span></div>`;
   return `<div class="recap-kicker">Your ${monthName(ym)} arc</div>
     <div class="recap-title">${m.clears ? m.clears + " full clear" + (m.clears === 1 ? "" : "s") + "." : m.logged + " day" + (m.logged === 1 ? "" : "s") + " logged."}</div>
@@ -985,10 +1035,11 @@ function lookBackHTML() {
 }
 
 function galleryHTML() {
-  const days = Object.keys(S.log).filter((d) => S.habits.some((h) => S.log[d][h.id])).sort().reverse();
+  const days = [...new Set([...Object.keys(S.log).filter((d) => S.habits.some((h) => S.log[d][h.id])), ...Object.keys(S.habitPhotos || {})])].sort().reverse();
   const tile = (d) => {
     const label = new Date(d + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
-    if (S.proofs[d]) return `<div class="gal-tile photo"><img src="${S.proofs[d]}" alt="Proof from ${label}"><span>${label}</span></div>`;
+    const photos = habitPictures(d);
+    if (photos.length) return photos.map(photo => `<div class="gal-tile photo"><img src="${escapeHtml(photo)}" alt="Habit photo from ${label}"><span>${label}</span></div>`).join("");
     const h = S.habits.find((x) => S.log[d][x.id]);
     return `<div class="gal-tile" style="--gc:${TAGS[h.tag].color}"><span>${label}</span></div>`;
   };
@@ -997,15 +1048,15 @@ function galleryHTML() {
   const groups = Object.keys(months).sort().reverse().map((mk) => {
     const list = months[mk];
     const name = new Date(mk + "-15T12:00:00").toLocaleDateString([], { month: "long", year: "numeric" });
-    const proofs = list.filter((d) => S.proofs[d]).length;
+    const proofs = list.flatMap(habitPictures).length;
     const clears = list.filter((d) => allDone(d)).length;
     return `<div class="gal-month-head"><b>${name}</b><span>${proofs} proof${proofs === 1 ? "" : "s"} \u00b7 ${clears} full clear${clears === 1 ? "" : "s"}</span></div>
       <div class="gal-grid">${list.map(tile).join("")}</div>`;
   }).join("");
   return `<h2>Your arc in pictures</h2>
-    <p class="gal-sub">Every month keeps its own review: each day's non-negotiable photo lands here, grouped by month so you can scroll back and see how far you have come. Days without a photo show as colored tiles.</p>
+    <p class="gal-sub">Every month keeps its own review: your habit photos land here, grouped by month so you can scroll back and see how far you have come. Days without a photo show as colored tiles.</p>
     ${lookBackHTML()}
-    ${days.length ? groups : '<div class="card"><p class="gal-sub" style="margin:0">Nothing here yet. Add a photo to your non-negotiable above and it lands here.</p></div>'}`;
+    ${days.length ? groups : '<div class="card"><p class="gal-sub" style="margin:0">Nothing here yet. Add a habit photo above and it lands here.</p></div>'}`;
 }
 function weeklyReviewHTML() {
   const past = (S.weekly || []).slice().reverse().map((w) =>
@@ -1379,7 +1430,7 @@ function openNewArc() {
     if (keep) keep.onclick = () => { S.archetype=pick; save(); dialog.close(); toast('Switched to '+title+'. Your progress is unchanged.'); };
     dialog.querySelector('#naGo').onclick = () => {
       if (!title) return;
-      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, recapsSeen:[], weekly:[], missedNotedFor:null});
+      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, habitPhotos:{}, recapsSeen:[], weekly:[], missedNotedFor:null});
       importState=null; dialog.close(); go('home'); window.scrollTo(0,0); toast('Week 1 starts as '+title+'.');
     };
   };
