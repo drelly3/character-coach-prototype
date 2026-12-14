@@ -2,6 +2,7 @@
   "name": "character-coach-prototype",
   "main": "worker.js",
   "compatibility_date": "2026-10-01",
+  "build": { "command": "node build-coach-runtime.mjs" },
   // the Worker checks the access key before any file is served, so it must run first
   "assets": {
     "directory": "./www",
