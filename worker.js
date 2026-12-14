@@ -35,7 +35,7 @@ function cookieOf(request) {
 function setCookie(hash) {
   return `${COOKIE}=${hash}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`;
 }
-function gate(action, error, status) {
+function gate(action, error, status, switching = false) {
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Arc Tracker</title>
 <style>body{margin:0;background:#121826;color:#F4F7FB;font:16px Inter,system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}#promo-slot:empty{display:none}
 .b{width:100%;max-width:360px;padding:24px;text-align:center}h1{font-size:22px;margin:0 0 8px}p{color:#9AA7BD;margin:0 0 20px}
@@ -43,7 +43,7 @@ input{width:100%;box-sizing:border-box;padding:14px;border-radius:8px;border:1px
 button{width:100%;margin-top:10px;padding:14px;border-radius:8px;border:1px solid #2BDCFF;background:#17404f;color:#2BDCFF;font-weight:700;font-size:15px}
 .request{margin:20px 0 0}.request a{color:#2BDCFF}.e{color:#ff8a8a;margin-top:12px;font-size:14px}</style></head><body><form class="b" method="POST" action="${action}">
 <section id="promo-slot"><!-- promo video + highlights go here; public files live under /promo/ --></section>
-<h1>Enter your access key</h1><p>Arc Tracker is live. Enter your key to choose your Coach.</p>
+<h1>${switching ? "Switch access key" : "Enter your access key"}</h1><p>${switching ? "Enter the key for the session you want to use. This does not clear saved progress on this device." : "Arc Tracker is live. Enter your key to choose your Coach."}</p>
 <input name="key" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" autofocus><button type="submit">Unlock</button>
 ${error ? '<div class="e">That key did not work.</div>' : ""}
 <p class="request">Don't have a key yet? <a href="mailto:Contact@joinkaminari.com?subject=Arc%20Tracker%20access%20request">Request access</a>.</p></form></body></html>`;
@@ -67,6 +67,19 @@ export default {
     const computeAsset = /(?:^|\/)(?:coach-compute|coach-runtime)\.mjs\/?$/i.test(canonicalPath);
     if (LOCKED) {
     const hashes = await validHashes(env);
+
+    // Explicit same-origin re-authentication. Opening this page never changes the current session.
+    if (hasPrefix && path === "/switch-key") {
+      const switchPath = base + "/switch-key";
+      if (request.method === "GET" || request.method === "HEAD") return gate(switchPath, false, 200, true);
+      if (request.method !== "POST") return new Response(null, {status:405, headers:{Allow:"GET, HEAD, POST"}});
+      if (request.headers.get("Origin") !== url.origin) return new Response(null, {status:403,headers:{"Cache-Control":"no-store"}});
+      let key = "";
+      try { key = String((await request.formData()).get("key") || "").trim().toUpperCase(); } catch (e) {}
+      const h = key && await sha256(key);
+      if (!h || !hashes.includes(h)) return gate(switchPath, true, 401, true);
+      return new Response(null,{status:303,headers:{Location:base+"/#/chat","Set-Cookie":setCookie(h),"Cache-Control":"no-store"}});
+    }
 
     // submit a key from the lock screen
     if (path === "/__unlock" && request.method === "POST") {
