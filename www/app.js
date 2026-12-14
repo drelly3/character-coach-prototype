@@ -1613,6 +1613,7 @@ function renderSetup() {
       <h2>Erase everything</h2>
       <div class="setup-box"><p>Clears your local log, habits, character, goals, notes and proof on this device. To keep your habits and go back to Week 1, use Start a new arc instead.</p>
       <button type="button" class="btn ghost danger" id="wipeBtn">Erase everything</button></div>`)}
+    ${ACCESS.serverGated ? `<section class="setup-box" aria-label="Session"><h2>Session</h2><p>Log out on this browser without erasing your saved habits, progress, notes or chat.</p><form method="post" action="./__logout"><button type="submit" class="btn ghost">Log out</button></form></section>` : ""}
     <dialog id="setupDialog" class="setup-dialog"></dialog>
   `;
   document.querySelectorAll("#screen details.set-group").forEach((d) =>
@@ -1750,12 +1751,33 @@ function callPrivateCoach(type, data, timeout) {
   return new Promise((resolve,reject)=>{
     if (!privateWorker) privateWorker=new Worker(PRIVATE_COACH_URL,{type:"module"});
     const w=privateWorker, id=++nextCoachId;
-    let timer=setTimeout(()=>done(new Error("Private Coach timed out. Try again or switch to tracker answers.")),timeout);
+    let slowTimer;
+    let phase="start";
+    const setStatus=(text)=>{
+      privateStatus=text;
+      const region=document.getElementById("private-status");if(region)region.textContent=text;
+    };
+    const armSlowNotice=()=>{
+      clearTimeout(slowTimer);
+      slowTimer=setTimeout(()=>{
+        const note=phase==="download"?"A model file can take a while. Keep Safari open on Wi-Fi.":"Keep this tab open while Coach gets ready.";
+        setStatus(privateStatus+" "+note);
+      },90000);
+    };
+    const timer=setTimeout(()=>done(new Error(type==="load"&&phase==="download"
+      ?"The model download did not finish. Try again on Wi-Fi. Safari can reuse model files it already saved."
+      :"Private Coach timed out. Try again or use tracker answers.")),timeout);
+    if(type==="load")armSlowNotice();
     const onerror=()=>done(new Error("Private Coach did not load or stopped responding on this browser."));
-    function done(err,value){clearTimeout(timer);w.removeEventListener("message",onmessage);w.removeEventListener("error",onerror);if(err)reject(err); else resolve(value);}
-    function onmessage({data:m}){if(m.id!==id)return;if(m.type==="progress"){
-      privateStatus=`Loading private Coach… ${Number(m.result)||0}%`;
-      const region=document.getElementById("private-status");if(region)region.textContent=privateStatus;
+    function done(err,value){clearTimeout(timer);clearTimeout(slowTimer);w.removeEventListener("message",onmessage);w.removeEventListener("error",onerror);if(err)reject(err); else resolve(value);}
+    function onmessage({data:m}){if(m.id!==id)return;if(m.type==="progress"&&type==="load"){
+      const progress=m.result;
+      phase=progress?.phase||"start";
+      const label=phase==="prepare"?"Getting Coach ready on this device":phase==="download"?"Downloading model files":"Loading private Coach";
+      const pct=progress?.percent ?? Number(progress);
+      const count=progress?.total?` (${progress.completed} of ${progress.total} files)`:"";
+      setStatus(`${label}… ${Number.isFinite(pct)?pct:0}%${count}`);
+      armSlowNotice();
     } else if(m.type==="ok")done(null,m.result);else if(m.type==="error")done(new Error(m.result));}
     w.addEventListener("message",onmessage);w.addEventListener("error",onerror);w.postMessage({type,id,...data});
   });
@@ -2036,3 +2058,6 @@ route();
 
 setInterval(checkSetupReminders, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSetupReminders(); });
+
+// Revalidate a protected page restored by browser Back/Forward, including after Log out.
+if (ACCESS.serverGated) window.addEventListener("pageshow", event => { if(event.persisted) location.reload(); });
