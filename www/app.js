@@ -1392,6 +1392,7 @@ function askErase() {
   dialog.innerHTML = `<h2 id="wipeTitle">Erase everything?</h2><p>This clears your tracker data on this device and takes you back to the beginning. It can't be undone.</p><button class="btn ghost" type="button" id="wipeCancel" autofocus>Cancel</button><button class="btn ghost danger" type="button" id="wipeConfirm">Erase everything and start over</button>`;
   dialog.querySelector('#wipeCancel').onclick = () => dialog.close();
   dialog.querySelector('#wipeConfirm').onclick = () => {
+    writePrivateContext(false);
     saveSetupState(fresh()); ob = {step:0,coachFace:null,habits:[],customTag:'gym',answers:[],archetype:null};
     importState=null; editingReminder=null; setupOpen.clear(); clearTimeout(showBanner._t); document.getElementById('notif-banner').classList.add('hidden');
     dialog.close(); go('onboarding'); window.scrollTo(0,0); toast('Arc Tracker is ready for a fresh start.');
@@ -1739,8 +1740,20 @@ function chatDisplayMessage(m, i) {
   }
   return { who, text, time };
 }
+const PRIVATE_CONTEXT_KEY = "cc-private-coach-context-v1";
+function readPrivateContext() {
+  try { return localStorage.getItem(PRIVATE_CONTEXT_KEY) === "on"; } catch { return false; }
+}
+function writePrivateContext(enabled) {
+  privateContext = enabled;
+  if (!enabled) privateThread.progress = [];
+  try {
+    if (enabled) localStorage.setItem(PRIVATE_CONTEXT_KEY, "on");
+    else localStorage.removeItem(PRIVATE_CONTEXT_KEY);
+  } catch { /* Still respect the choice for this session. */ }
+}
 const PRIVATE_COACH_URL = new URL("./coach-compute.mjs", document.currentScript?.src || location.href);
-let privateFeature = null, privateWorker = null, privateReady = false, privateBusy = false, privateStatus = "", privateContext = false, nextCoachId = 0;
+let privateFeature = null, privateWorker = null, privateReady = false, privateBusy = false, privateStatus = "", privateContext = readPrivateContext(), nextCoachId = 0;
 const privateThread = { talk: [], progress: [] }; // Memory only; never auto-use imported or saved threads.
 function openPrivateMode() {
   if (privateFeature !== true || privateBusy) return;
@@ -1821,7 +1834,7 @@ function renderChat(restoreFocus = false, keepPanel = false) {
       ${avatarHTML(c, "sm")}
       <div><b>${c.name}</b><div class="sub" style="margin:0;font-size:12px">Uses the habits and check-ins saved on this device.</div></div>
     </div>
-    ${privateFeature ? `<section class="card" aria-label="Private Coach settings"><b>Private Coach · owner preview</b><p class="sub">Optional. Downloads about 670 MB over Wi-Fi from Hugging Face and GitHub. Chats are generated and saved on this device; no chat or progress goes to those sites. Tracker answers still work without the download.</p>${privateReady ? `<label><input type="checkbox" id="private-context" ${privateContext?'checked':''}> Use relevant tracker progress when I ask about my goals</label><br><button class="btn ghost" id="private-off" type="button" ${privateBusy?'disabled':''}>Use tracker answers only</button><small>Turning off ends the session. Your browser may keep model files cached.</small>` : `<button class="btn ghost" id="private-start" type="button" ${privateBusy?'disabled':''}>Load private Coach over Wi-Fi</button>`}<p id="private-status" role="status" class="sub">${escapeHtml(privateStatus)}</p></section>` : ''}
+    ${privateFeature ? `<section class="card" aria-label="Private Coach settings"><b>Private Coach · owner preview</b><p class="sub">Optional. Downloads about 670 MB over Wi-Fi from Hugging Face and GitHub. Chats are generated and saved on this device; no chat or progress goes to those sites. Tracker answers still work without the download.</p>${privateReady ? `<label><input type="checkbox" id="private-context" ${privateContext?'checked':''} ${privateBusy?'disabled':''}> Use relevant tracker progress when I ask about my goals</label><br><button class="btn ghost" id="private-off" type="button" ${privateBusy?'disabled':''}>Use tracker answers only</button><small>Turning off ends the session. Your browser may keep model files cached.</small>` : `<button class="btn ghost" id="private-start" type="button" ${privateBusy?'disabled':''}>Load private Coach over Wi-Fi</button>`}<p id="private-status" role="status" class="sub">${escapeHtml(privateStatus)}</p></section>` : ''}
     <div class="thread" id="thread">
       ${messages.map((m) => {
         const bubble = `<div class="msg ${m.who}" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(m.text)}${m.time ? `<span class="t">${escapeHtml(m.time)}</span>` : ""}</div>`;
@@ -1832,8 +1845,8 @@ function renderChat(restoreFocus = false, keepPanel = false) {
   const input = document.getElementById("cin");
   const start=document.getElementById("private-start"), off=document.getElementById("private-off"), setting=document.getElementById("private-context");
   if(start)start.onclick=openPrivateMode;
-  if(off)off.onclick=()=>{privateWorker?.terminate();privateWorker=null;privateReady=false;privateContext=false;privateThread.talk=[];privateThread.progress=[];privateStatus="Tracker answers are on.";renderChat();};
-  if(setting)setting.onchange=()=>{privateContext=setting.checked;if(!privateContext)privateThread.progress=[];};
+  if(off)off.onclick=()=>{privateWorker?.terminate();privateWorker=null;privateReady=false;privateThread.talk=[];privateThread.progress=[];privateStatus="Tracker answers are on.";renderChat();};
+  if(setting)setting.onchange=()=>writePrivateContext(setting.checked);
   const send = async () => {
     const text=input.value.trim();
     if(!text||privateBusy)return;
