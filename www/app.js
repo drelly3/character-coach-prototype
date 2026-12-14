@@ -2205,6 +2205,8 @@ arcLayout.textContent = `
 #screen { min-height:0; }
 #tabbar, header.top { flex-shrink:0; }
 #tabbar { padding-bottom:max(8px,env(safe-area-inset-bottom,0px)); }
+/* The floating iPhone Safari toolbar can cover content even when WebKit reports it as visible. */
+.iphone-safari-browser #tabbar { padding-bottom:max(88px,env(safe-area-inset-bottom,0px)); }
 header.top .headline-badge { clip-path:none; border-radius:7px; white-space:nowrap; }
 header.top .brand { min-width:0; gap:6px; }
 header.top .word { font-size:clamp(13px,4.6vw,19px); white-space:nowrap; }
@@ -2224,6 +2226,11 @@ header.top { position:relative; gap:8px; }
 document.head.append(arcLayout);
 const coachBanner = document.getElementById("notif-banner");
 if (coachBanner) document.getElementById("app").insertBefore(coachBanner, screen);
+const iphoneSafari = /iPhone|iPod/.test(navigator.userAgent) && /Version\/[^ ]+.*Safari\//.test(navigator.userAgent)
+  && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(navigator.userAgent);
+if (iphoneSafari && navigator.standalone !== true && !matchMedia("(display-mode: standalone)").matches) {
+  document.documentElement.classList.add("iphone-safari-browser");
+}
 const appViewport = window.visualViewport;
 if (appViewport) {
   const fitViewport = () => {
