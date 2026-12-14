@@ -18,6 +18,16 @@ async function validHashes(env) {
   const keys = String(env.COACH_KEYS || "").split(/[,\n]/).map((e) => e.split("=")[0].trim().toUpperCase()).filter(Boolean);
   return Promise.all(keys.map(sha256));
 }
+async function ownerCoachAllowed(env, cookie) {
+  // The deployment must explicitly configure exactly one existing owner label.
+  const label = String(env.COACH_AI_OWNER_LABEL || "").trim();
+  if (!label || !cookie) return false;
+  const matches = String(env.COACH_KEYS || "").split(/[,\n]/).map(row=>{
+    const split = row.indexOf("=");
+    return split < 1 ? null : {key:row.slice(0,split).trim().toUpperCase(),label:row.slice(split+1).trim()};
+  }).filter(x=>x?.key && x.label===label);
+  return matches.length===1 && await sha256(matches[0].key)===cookie;
+}
 function cookieOf(request) {
   const m = (request.headers.get("Cookie") || "").match(new RegExp("(?:^|;\\s*)" + COOKIE + "=([a-f0-9]{64})"));
   return m ? m[1] : "";
@@ -51,6 +61,10 @@ export default {
         (path === "/promo" || path === "/promo/" || path === "/promo/index.html" || path === "/promo/index")) {
       return new Response(null, { status: 302, headers: { Location: "/arc-tracker.html", "Cache-Control": "no-store" } });
     }
+    let canonicalPath;
+    try { canonicalPath = new URL(decodeURIComponent(path),url.origin).pathname; }
+    catch { return new Response(null,{status:400}); }
+    const computeAsset = /(?:^|\/)(?:coach-compute|coach-runtime)\.mjs\/?$/i.test(canonicalPath);
     if (LOCKED) {
     const hashes = await validHashes(env);
 
@@ -83,6 +97,13 @@ export default {
     if (!path.startsWith("/promo/") && (!c || !hashes.includes(c))) {
       return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
     }
+    if (path === "/__coach_flags") {
+      if (request.method !== "GET") return new Response(null,{status:405,headers:{Allow:"GET"}});
+      return Response.json({ localCoach: await ownerCoachAllowed(env,c) },{headers:{"Cache-Control":"private, no-store"}});
+    }
+    if (computeAsset && !(await ownerCoachAllowed(env,c))) {
+      return new Response(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
+    }
     } // end LOCKED
 
     const res = await env.ASSETS.fetch(new Request(new URL(path, url), request));
@@ -108,6 +129,8 @@ export default {
     }
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "private, no-store");
+    if (computeAsset && res.ok) out.headers.set("Content-Type","text/javascript; charset=utf-8");
+    if (computeAsset && /coach-compute\.mjs\/?$/i.test(canonicalPath) && res.ok) out.headers.set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; worker-src 'none'");
     // asset redirects (like /index.html to /) must keep the /arctracker prefix
     const loc = out.headers.get("Location");
     if (hasPrefix && loc && loc.startsWith("/") && !loc.startsWith("//")) out.headers.set("Location", base + loc);
