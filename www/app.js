@@ -275,6 +275,7 @@ function fresh() {
   return {
     onboarded: false, goal: null, habits: [], archetype: null, coachFace: null,
     xp: 0, log: {}, /* "2026-12-05": {habitId: true} */
+    dayPhotos: {}, /* date: optional photos of the day */
     habitPhotos: {}, /* date: { optional habit ID: image data URL } */
     proofs: {}, /* "2026-12-05": dataURL of the non-negotiable's photo */
     recapsSeen: [], /* month keys whose pictures review already played */
@@ -726,8 +727,11 @@ function renderHome() {
       <div class="heatgrid">${heatHTML(30)}</div></div>
     ${profileHTML()}
     <h2>Today's habits</h2>
-    <p class="gal-sub">Tap a habit when it's done. Your non-negotiable needs proof: add a photo and it checks off (+2 XP). Photos are optional for the other habits and also appear in your arc gallery below.</p>
-    ${S.habits.map((h) => habitRowHTML(h, day, ds)).join("")}
+    <div class="card classic-habit-card" aria-label="Today's habits">
+      ${CLASSIC_HABIT_STYLES}
+      ${S.habits.map((h) => habitRowHTML(h, day, ds)).join("")}
+      ${dayPhotoRow(ds)}
+    </div>
     <div class="card" style="margin-top:16px">
       <div class="xp-row"><span><b>${S.xp} XP</b></span><span>${S.goal || ""}</span></div>
       <div class="xp-bar"><i style="width:${Math.min(100, S.xp % 200 / 2)}%"></i></div>
@@ -755,7 +759,7 @@ function renderHome() {
     ${supportHTML()}`;
   document.querySelectorAll("[data-recap]").forEach((b) => (b.onclick = () => showMonthRecap(b.dataset.recap)));
   maybeShowMonthRecap();
-  document.querySelectorAll(".habit").forEach((el) => (el.onclick = () => {
+  document.querySelectorAll(".classic-habit-toggle").forEach((el) => (el.onclick = () => {
     const id = el.dataset.hab;
     if (id === "h1") {
       if (!el.classList.contains("done")) {
@@ -780,13 +784,16 @@ function renderHome() {
   document.querySelectorAll("[data-proof]").forEach((inp) => (inp.onchange = () => {
     if (inp.files && inp.files[0]) addProof(ds, inp.files[0]);
   }));
-  document.querySelectorAll("[data-habit-photo]").forEach(inp => (inp.onchange = () => {
-    if (inp.files?.[0]) addHabitPhoto(ds, inp.dataset.habitPhoto, inp.files[0]);
-  }));
-  document.querySelectorAll("[data-habit-photo-remove]").forEach(btn => (btn.onclick = () => {
-    const photos = {...S.habitPhotos?.[ds]};
-    delete photos[btn.dataset.habitPhotoRemove];
-    saveHabitPhotos(ds, photos);
+  const dayPicker = document.querySelector("[data-day-photos]");
+  if (dayPicker) dayPicker.onchange = () => {
+    const files = [...dayPicker.files];
+    dayPicker.value = "";
+    if (files.length) addDayPictures(ds, files, dayPicker);
+  };
+  document.querySelectorAll("[data-day-photo-remove]").forEach(btn => (btn.onclick = () => {
+    const photos = [...(S.dayPhotos?.[ds] || [])];
+    photos.splice(Number(btn.dataset.dayPhotoRemove), 1);
+    saveDayPictures(ds, photos);
   }));
   const proofRemove = document.querySelector("[data-proof-remove]");
   if (proofRemove) proofRemove.onclick = () => { delete S.log[ds].h1; delete S.proofs[ds]; save(); renderHome(); };
@@ -809,33 +816,43 @@ function renderHome() {
   }));
   wireNotes(document);
 }
+const CLASSIC_HABIT_STYLES = `<style>
+.classic-habit-card { padding:6px 18px 15px; }
+.classic-habit-card .classic-row { position:relative; border-bottom:1px solid var(--border); padding:10px 0; }
+.classic-habit-card .classic-habit-toggle { display:flex; align-items:center; gap:12px; width:100%; min-height:26px; padding:0; border:0; background:none; color:var(--text); text-align:left; cursor:pointer; font:600 15px var(--font-body); }
+.classic-habit-card .classic-habit-toggle.nonneg { color:#ffc651; }
+.classic-habit-card .classic-box { box-sizing:border-box; display:grid; place-items:center; width:24px; height:24px; flex:0 0 24px; border-radius:7px; border:1px solid #a6a9ae; background:#fcfcfc; color:transparent; font-size:15px; }
+.classic-habit-card .classic-habit-toggle.done .classic-box { background:var(--accent); border-color:var(--accent); color:#0b0e14; }
+.classic-habit-card .classic-proof { margin:4px 0 0 36px; }
+.classic-habit-card .classic-proof .proof-add { font-weight:400; color:var(--text); font-size:14px; }
+.classic-habit-card .classic-photo-add { display:inline-flex; align-items:center; gap:9px; min-height:39px; color:#adb7c8; font:600 13px var(--font-body); cursor:pointer; margin-top:7px; }
+.classic-habit-card .classic-camera { position:relative; display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--border); border-radius:50%; background:var(--surface-2); margin:0 1px; }
+.classic-habit-card .classic-camera b { position:absolute; right:-4px; bottom:-4px; display:grid; place-items:center; width:15px; height:15px; border-radius:50%; background:var(--accent); color:#0b0e14; font-size:13px; }
+.classic-habit-card .classic-extra-photos { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.classic-habit-card .classic-picker { position:absolute; width:1px; height:1px; opacity:0; }
+.classic-habit-card label:focus-within { outline:2px solid var(--accent); outline-offset:3px; }
+</style>`;
+const CLASSIC_CAMERA = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>`;
+const MAX_DAY_PICTURES = 6;
 function habitRowHTML(h, day, ds) {
-  const done = !!day[h.id];
-  const pill = `<span class="pill" style="background:${TAGS[h.tag].color}22;color:${TAGS[h.tag].color}">${TAGS[h.tag].label}</span>`;
-  if (h.id === "h1") {
-    const proof = S.proofs[ds];
-    const row = proof
-      ? `<img class="proof-thumb" src="${proof}" alt="Your proof"><span class="proof-ok">Proof +2 XP</span><label class="proof-link">Replace<input type="file" accept="image/*" data-proof hidden></label><button type="button" class="proof-link" data-proof-remove>Remove</button>`
-      : `<label class="proof-add">+ Add proof to check it off <span>(+2 XP)</span><input type="file" accept="image/*" data-proof hidden></label>`;
-    return `<div class="habit nonneg ${done ? "done" : ""}" data-hab="h1">
-      <div class="box">&#10003;</div>
-      <div class="name">${escapeHtml(h.name) || "Non-negotiable"}<small class="nn-sub">Non-negotiable \u00b7 every day</small></div>
-      ${pill}
-    </div>
-    <div class="proof-row">${row}</div>`;
-  }
-  const image = S.habitPhotos?.[ds]?.[h.id];
-  const habitID = escapeHtml(h.id), habitName = escapeHtml(h.name);
-  const pickPhoto = `<input type="file" accept="image/*" data-habit-photo="${habitID}" aria-label="${image ? "Replace photo for" : "Add optional photo for"} ${habitName}" hidden>`;
-  const photoRow = image
-    ? `<img class="proof-thumb" src="${escapeHtml(image)}" alt="Photo for ${habitName}"><label class="proof-link">Replace photo${pickPhoto}</label><button type="button" class="proof-link" data-habit-photo-remove="${habitID}" aria-label="Remove photo for ${habitName}">Remove</button>`
-    : `<label class="proof-add">+ Add photo <span>(optional)</span>${pickPhoto}</label>`;
-  const sched = schedText(h);
-  return `<div class="habit ${done ? "done" : ""}" data-hab="${h.id}">
-    <div class="box">&#10003;</div>
-    <div class="name">${escapeHtml(h.name)}${sched ? `<small class="nn-sub">${sched}</small>` : ""}</div>
-    ${pill}
-  </div><div class="proof-row">${photoRow}</div>`;
+  const done = !!day[h.id], required = h.id === "h1";
+  const defaultName = required ? "Non-negotiable" : (/^h(\d+)$/.test(h.id) ? `Habit ${h.id.slice(1)}` : "Habit");
+  const name = h.name?.trim();
+  const title = !name || name === defaultName ? `${defaultName} (name it in Setup)` : name;
+  const proof = required && S.proofs[ds];
+  const proofPicker = `<input type="file" accept="image/*" class="classic-picker" data-proof aria-label="${proof ? "Replace proof" : "Add proof to check it off"}">`;
+  const controls = !required ? "" : proof
+    ? `<div class="proof-row classic-proof"><img class="proof-thumb" src="${escapeHtml(proof)}" alt="Your proof"><span class="proof-ok">Proof +2 XP</span><label class="proof-link">Replace${proofPicker}</label><button type="button" class="proof-link" data-proof-remove>Remove</button></div>`
+    : `<div class="proof-row classic-proof"><label class="proof-add">+ Add proof to check it off <span>(+2 XP)</span>${proofPicker}</label></div>`;
+  return `<div class="classic-row"><button type="button" class="classic-habit-toggle ${required ? "nonneg" : ""} ${done ? "done" : ""}" data-hab="${escapeHtml(h.id)}" role="checkbox" aria-checked="${done}"><span class="classic-box" aria-hidden="true">&#10003;</span><span>${escapeHtml(title)}</span></button>${controls}</div>`;
+}
+function dayPhotoRow(ds) {
+  const photos = S.dayPhotos?.[ds] || [];
+  const label = photos.length ? "Add more photos" : "Add photos of your day";
+  const add = photos.length >= MAX_DAY_PICTURES ? `<p class="gal-sub">Six photos added today.</p>`
+    : `<label class="classic-photo-add"><span class="classic-camera" aria-hidden="true">${CLASSIC_CAMERA}<b>+</b></span>${label}<input type="file" accept="image/*" multiple class="classic-picker" data-day-photos aria-label="${label}"></label>`;
+  const thumbs = photos.map((photo, i) => `<div><img class="proof-thumb" src="${escapeHtml(photo)}" alt="Day photo ${i + 1}"><button type="button" class="proof-link" data-day-photo-remove="${i}" aria-label="Remove day photo ${i + 1}">Remove</button></div>`).join("");
+  return `${add}${thumbs ? `<div class="classic-extra-photos">${thumbs}</div>` : ""}`;
 }
 /* proof photos are scaled down and kept on this device, one per day */
 function addProof(ds, file) {
@@ -858,39 +875,55 @@ function addProof(ds, file) {
   };
   reader.readAsDataURL(file);
 }
-function saveHabitPhotos(ds, photos) {
-  const previous = S.habitPhotos;
-  S.habitPhotos = {...previous};
-  if (Object.keys(photos).length) S.habitPhotos[ds] = photos;
-  else delete S.habitPhotos[ds];
+function saveDayPictures(ds, photos) {
+  const previous = S.dayPhotos;
+  S.dayPhotos = {...previous};
+  if (photos.length) S.dayPhotos[ds] = photos;
+  else delete S.dayPhotos[ds];
   try { save(); } catch {
-    S.habitPhotos = previous;
-    toast("Couldn't save the photo. Try a smaller image or free some space.");
+    S.dayPhotos = previous;
+    toast("Couldn't save the photos. Try fewer images or free some space.");
     return;
   }
   if (!location.hash || location.hash === "#/home") renderHome();
 }
-function addHabitPhoto(ds, id, file) {
+function dayImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const scale = Math.min(1, 480 / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      } catch (error) { reject(error); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Invalid image")); };
+    img.src = url;
+  });
+}
+async function addDayPictures(ds, files, picker) {
   const state = S;
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    URL.revokeObjectURL(url);
-    if (S !== state || !S.habits.some(h => h.id === id && h.id !== "h1")) return;
-    try {
-      const scale = Math.min(1, 480 / Math.max(img.width, img.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-      saveHabitPhotos(ds, {...S.habitPhotos?.[ds], [id]:canvas.toDataURL("image/jpeg", 0.72)});
-    } catch { toast("Couldn't save that image. Try a different photo."); }
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); toast("Couldn't open that image. Try a different photo."); };
-  img.src = url;
+  picker.disabled = true;
+  const room = Math.max(0, MAX_DAY_PICTURES - (S.dayPhotos?.[ds]?.length || 0));
+  const images = [];
+  for (const file of files.slice(0, room)) {
+    try { images.push(await dayImage(file)); } catch { /* Keep any other valid selections. */ }
+  }
+  picker.disabled = false;
+  if (S !== state) return;
+  if (!images.length) { toast("Couldn't open those images. Try a different photo."); return; }
+  saveDayPictures(ds, [...(S.dayPhotos?.[ds] || []), ...images].slice(0, MAX_DAY_PICTURES));
+}
+function pictureDays() {
+  return [...new Set([...Object.keys(S.habitPhotos || {}), ...Object.keys(S.dayPhotos || {})])];
 }
 function habitPictures(ds) {
-  const photos = Object.values(S.habitPhotos?.[ds] || {});
+  const photos = [...Object.values(S.habitPhotos?.[ds] || {}), ...(S.dayPhotos?.[ds] || [])];
   return S.proofs[ds] ? [S.proofs[ds], ...photos] : photos;
 }
 /* Small, optional donation card on Home. Points at the pay-what-you-want Stripe
@@ -980,7 +1013,7 @@ function openSupport() {
 const ymOf = (d) => d.slice(0, 7);
 function shiftDayStr(ds, n) { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return todayStr(d); }
 function monthName(ym, withYear) { return new Date(ym + "-15T12:00:00").toLocaleDateString([], withYear ? { month: "long", year: "numeric" } : { month: "long" }); }
-function pastMonths() { const now = ymOf(todayStr()); return [...new Set([...Object.keys(S.log), ...Object.keys(S.habitPhotos || {})].map(ymOf))].filter((m) => m < now).sort().reverse(); }
+function pastMonths() { const now = ymOf(todayStr()); return [...new Set([...Object.keys(S.log), ...pictureDays()].map(ymOf))].filter((m) => m < now).sort().reverse(); }
 function monthStats(ym) {
   const days = Object.keys(S.log).filter((d) => ymOf(d) === ym && S.habits.some((h) => S.log[d][h.id])).sort();
   let best = 0, run = 0, prev = null;
@@ -989,7 +1022,7 @@ function monthStats(ym) {
     prev = d;
     if (ymOf(d) === ym) best = Math.max(best, run);
   });
-  return { logged: days.length, clears: days.filter(allDone).length, best, proofs: [...new Set([...days, ...Object.keys(S.habitPhotos || {}).filter(d => ymOf(d) === ym)])].sort().flatMap(habitPictures) };
+  return { logged: days.length, clears: days.filter(allDone).length, best, proofs: [...new Set([...days, ...pictureDays().filter(d => ymOf(d) === ym)])].sort().flatMap(habitPictures) };
 }
 function monthRecapHTML(ym) {
   const m = monthStats(ym);
@@ -1035,7 +1068,7 @@ function lookBackHTML() {
 }
 
 function galleryHTML() {
-  const days = [...new Set([...Object.keys(S.log).filter((d) => S.habits.some((h) => S.log[d][h.id])), ...Object.keys(S.habitPhotos || {})])].sort().reverse();
+  const days = [...new Set([...Object.keys(S.log).filter((d) => S.habits.some((h) => S.log[d][h.id])), ...pictureDays()])].sort().reverse();
   const tile = (d) => {
     const label = new Date(d + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
     const photos = habitPictures(d);
@@ -1430,7 +1463,7 @@ function openNewArc() {
     if (keep) keep.onclick = () => { S.archetype=pick; save(); dialog.close(); toast('Switched to '+title+'. Your progress is unchanged.'); };
     dialog.querySelector('#naGo').onclick = () => {
       if (!title) return;
-      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, habitPhotos:{}, recapsSeen:[], weekly:[], missedNotedFor:null});
+      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, habitPhotos:{}, dayPhotos:{}, recapsSeen:[], weekly:[], missedNotedFor:null});
       importState=null; dialog.close(); go('home'); window.scrollTo(0,0); toast('Week 1 starts as '+title+'.');
     };
   };
