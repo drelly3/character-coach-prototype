@@ -1743,8 +1743,8 @@ let privateFeature = null, privateWorker = null, privateReady = false, privateBu
 const privateThread = { talk: [], progress: [] }; // Memory only; never auto-use imported or saved threads.
 function openPrivateMode() {
   if (privateFeature !== true || privateBusy) return;
-  privateBusy = true; privateStatus = "Checking this device…"; renderChat();
-  callPrivateCoach("load",{}, 900000).then(()=> {privateReady=true;privateStatus="Private Coach is ready.";},err=>{privateWorker?.terminate();privateWorker=null;privateStatus=err.message;}).finally(()=>{privateBusy=false;if(location.hash==="#/chat")renderChat(true);});
+  privateBusy = true; privateStatus = "Checking this device…"; renderChat(false, true);
+  callPrivateCoach("load",{}, 900000).then(()=> {privateReady=true;privateStatus="Private Coach is ready.";},err=>{privateWorker?.terminate();privateWorker=null;privateStatus=err.message;}).finally(()=>{privateBusy=false;if(location.hash==="#/chat")renderChat(true, !privateReady);});
 }
 function callPrivateCoach(type, data, timeout) {
   return new Promise((resolve,reject)=>{
@@ -1785,7 +1785,7 @@ function privateDetails(text) {
   if(/\bgoal\b/.test(q)&&typeof S.goal==="string"&&S.goal.trim())advice.push({savedGoal:S.goal.slice(0,80)});
   return {facts,advice};
 }
-function renderChat(restoreFocus = false) {
+function renderChat(restoreFocus = false, keepPanel = false) {
   S.unread = 0; save();
   setTabs("chat");
   const c = coach();
@@ -1842,7 +1842,8 @@ function renderChat(restoreFocus = false) {
   document.getElementById("csend").onclick = send;
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) send(); });
   if (restoreFocus) input.focus({ preventScroll: true });
-  screen.scrollTop = screen.scrollHeight;
+  if (keepPanel) document.querySelector('[aria-label="Private Coach settings"]')?.scrollIntoView({ block: "nearest" });
+  else screen.scrollTop = screen.scrollHeight;
 }
 function coachReply(text) {
   const t = text.toLowerCase().replace(/’/g, "'");
