@@ -17,8 +17,19 @@ self.onmessage=async({data:d})=>{const post=(type,result)=>self.postMessage({typ
  if(d.type==='load'){
   const a=await self.navigator.gpu?.requestAdapter();if(!a?.features.has('shader-f16'))throw Error('This browser does not offer the WebGPU support needed for private Coach. Nothing was downloaded.');
   downloading=true;
-  try { engine=await CreateMLCEngine(id,{appConfig:{model_list:[{...base,model,model_lib}]},initProgressCallback:r=>post('progress',Math.round(Math.max(0,Math.min(1,r.progress||0))*100))}); } finally {downloading=false;} post('ok',true);return;
+  try { engine=await CreateMLCEngine(id,{appConfig:{model_list:[{...base,model,model_lib}]},initProgressCallback:r=>{
+    const text=String(r.text||'');
+    const detail=text.match(/^(Fetching param cache|Loading model from cache)\[(\d+)\/(\d+)\]/);
+    const phase=detail?.[1]==='Loading model from cache'?'prepare':detail||text.startsWith('Start to fetch params')?'download':'start';
+    post('progress',{phase,percent:Math.round(Math.max(0,Math.min(1,r.progress||0))*100),completed:detail?Number(detail[2]):0,total:detail?Number(detail[3]):0});
+   }}); } finally {downloading=false;} post('ok',true);return;
  }
  if(d.type!=='reply'||!engine)throw Error('Private Coach is not ready.');
  const o=await engine.chat.completions.create({messages:d.messages,temperature:0.2,max_tokens:100,stream:false});const text=o.choices?.[0]?.message?.content?.trim();if(!text)throw Error('Empty response');post('ok',text);
-}catch(e){post('error',e?.message?.startsWith('This browser')?e.message:'Private Coach could not finish on this device.');}};
+}catch(e){
+ const message=String(e?.message||'');
+ const noSpace=e?.name==='QuotaExceededError'||/quota exceeded|not enough (?:disk|storage) space|disk (?:is )?full/i.test(message);
+ post('error',message.startsWith('This browser')?message:noSpace
+  ?'Safari could not save the model because it ran out of browser storage. Free some space and retry on Wi-Fi, or keep using tracker answers.'
+  :'Private Coach could not finish on this device.');
+}};
