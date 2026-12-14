@@ -708,6 +708,12 @@ function profileHTML() {
       <div class="trait-bar" style="--hue:${a.hue}"><i style="width:${Math.round(r.frac * 100)}%"></i></div>
       <div class="trait-sub"><span>From ${r.from}</span>${r.gained > 0 ? `<span class="up">+${r.gained} this week</span>` : "<span>No change this week</span>"}</div></div>`).join("")}</div>`;
 }
+function installHelpHTML() {
+  if (!iosNeedsInstall()) return "";
+  return `<details class="card install-help"><summary>Add Arc Tracker to your Home Screen</summary>
+    <ol><li>Open this page in Safari and tap <b>Share</b>. If Share isn't visible, tap <b>More</b>, then <b>Share</b>.</li><li>Scroll down and tap <b>Add to Home Screen</b>. If it's missing, use <b>Edit Actions</b> to add it.</li><li>Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</li><li>Open Arc Tracker from its new icon. To turn on notifications, go to <b>Setup → Reminders</b>.</li></ol>
+    <p class="gal-sub"><a href="https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios" target="_blank" rel="noopener noreferrer">Apple's iPhone instructions</a></p></details>`;
+}
 function renderHome() {
   setTabs("home");
   const c = coach();
@@ -718,6 +724,7 @@ function renderHome() {
   screen.innerHTML = `
     <div class="daily-quote"><p class="q">\u201c${line}\u201d</p><div class="by">${c.name} \u00b7 your coach</div></div>
     ${rankCardHTML(c)}
+    ${installHelpHTML()}
     <div class="stat-row">
       <div class="stat"><div class="num">${streakFlame()} ${streak()}</div><div class="lbl">Current streak</div></div>
       <div class="stat"><div class="num">${longestStreak()}</div><div class="lbl">Longest streak</div></div>
@@ -1719,6 +1726,7 @@ function renderSetup() {
     <h1>Setup</h1>
     <div class="sub">Everything about your arc, in one place.</div>
     <button class="btn ghost setup-tour-entry" type="button" id="setupTourBtn">Take a tour</button>
+    ${installHelpHTML()}
     <h2>Your habits</h2>
     <p class="gal-sub">Your non-negotiable is the one thing you do every day, no matter what. The rest run on the schedule you set here.</p>
     <div id="habitCards">
@@ -2217,6 +2225,13 @@ header.top { position:relative; gap:8px; }
 .rank-head { min-width:0; }
 .rank-head > div:last-child { min-width:0; overflow-wrap:anywhere; }
 .setup-tour-entry { margin:12px 0 2px; }
+.install-help { padding:12px 16px; margin-top:12px; }
+.install-help summary { color:var(--accent); font-weight:600; font-size:14px; cursor:pointer; }
+.install-help ol { margin:12px 0 10px 19px; font-size:13px; line-height:1.45; color:var(--text); }
+.install-help li + li { margin-top:6px; }
+.install-help p { margin:0; }
+.install-help a { color:var(--accent); }
+
 .arc-utility-dialog { width:min(calc(100% - 32px),420px); max-height:calc(100% - 32px); margin:auto; padding:20px; color:var(--text); background:var(--card); border:1px solid var(--border); border-radius:12px; }
 .arc-utility-dialog::backdrop { background:rgba(6,9,16,.72); }
 .arc-utility-dialog p { color:var(--muted); margin-bottom:12px; }
