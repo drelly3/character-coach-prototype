@@ -68,6 +68,13 @@ export default {
     if (LOCKED) {
     const hashes = await validHashes(env);
 
+    // Sign out of this web session only. Never clear browser storage.
+    if (hasPrefix && path === "/__logout") {
+      if (request.method !== "POST") return new Response(null, {status:405, headers:{Allow:"POST","Cache-Control":"no-store"}});
+      if (request.headers.get("Origin") !== url.origin) return new Response(null,{status:403,headers:{"Cache-Control":"no-store"}});
+      return new Response(null,{status:303,headers:{Location:base+"/","Set-Cookie":`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,"Cache-Control":"no-store"}});
+    }
+
     // Explicit same-origin re-authentication. Opening this page never changes the current session.
     if (hasPrefix && path === "/switch-key") {
       const switchPath = base + "/switch-key";
