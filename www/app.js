@@ -2346,6 +2346,23 @@ function renderChat(restoreFocus = false, keepPanel = false) {
   if (keepPanel) document.querySelector('[aria-label="Private Coach settings"]')?.scrollIntoView({ block: "nearest" });
   else screen.scrollTop = screen.scrollHeight;
 }
+// Original coaching copy inspired by each selected roster; facts and safety are separate.
+const TRACKER_REPLY_VOICES = {
+  freespirit: ["Make it a side quest. Start with one small move and see where it takes you.", "Take a short detour. Find one part of this you'd enjoy trying."],
+  underdog: ["Earn the next step by taking this one. Practice the basics first.", "Start at the level you're at. That's where the work counts."],
+  believer: ["Give that hope something to stand on. Start with one kind, steady action.", "You don't have to feel brave yet. A small start still counts."],
+  commander: ["Name the objective. Make the next action clear enough for anyone to follow.", "Set a clear standard for the start, then lead by example."],
+  beacon: ["Make a start you'd be glad to see someone else follow.", "Protect a little time for yourself before you give the rest away."],
+  reborn: ["Yesterday can teach you something. It doesn't get to pick today's move.", "Try one thing differently. Notice what you'd want to carry forward."],
+  prodigy: ["Find the weak spot in the move. Practice that part on purpose.", "Pick one detail to control. Give it a clean attempt before you add anything else."],
+  relentless: ["Cut the task down to one honest attempt. Start there.", "Do it your way. Pick a starting point you can stand behind."],
+  strategist: ["Remove one obstacle before you spend more effort.", "Change one variable. Give yourself a fair test before you change the whole plan."],
+};
+function trackerReplyVoice() {
+  const key = Object.hasOwn(TRACKER_REPLY_VOICES, S.archetype) ? S.archetype : "relentless";
+  return TRACKER_REPLY_VOICES[key][S.coachFace === "female" ? 1 : 0];
+}
+
 function coachReply(text) {
   const t = text.toLowerCase().replace(/’/g, "'");
   if (/\b(?:suicid\w*|self[- ]harm|kill myself|end my life|want to die|hurt myself)\b/.test(t)) {
@@ -2401,7 +2418,7 @@ function coachReply(text) {
     const logFact = isWeekly ? weeklyStatus(target) : status(target, isYesterday ? yesterdayStr() : day, isYesterday ? "yesterday" : "today");
     if (dayDone(target, day)) return `${logFact} It's already checked off today. If starting it is the hard part, write down what got you underway today and reuse that cue next time.`;
     if (!requiredOn(target, day)) return `${logFact} It's not due today. To make the next session easier, tie it to something already on your calendar.`;
-    return `${logFact} For ${target.name}, pick when and where you'll start. Give yourself two minutes to set up the first step; that's a way in, not a substitute for the goal.`;
+    return `${logFact} ${trackerReplyVoice()} For ${target.name}, pick when and where you'll start and use two minutes to set up the first step.`;
   }
   if (isWeekly && (focus || /\b(?:progress|report|summary|habits?|check-ins?|track(?:ed)?|log(?:ged)?|done|did|doing|complete|miss(?:ed)?)\b/.test(t))) {
     return habits.length ? (focus ? weeklyStatus(focus) : habits.map(weeklyStatus).join(" ")) : dailyStatus();
@@ -2413,7 +2430,7 @@ function coachReply(text) {
     const logged = habits.filter((h) => dayDone(h, yesterdayStr()));
     return logged.length ? `Logged yesterday: ${nameList(logged)}.` : "No check-ins are logged for yesterday.";
   }
-  if (plan) return habits.length ? `Which habit is getting stuck, and what's making it hard to start?${todayLeft.length ? " Still due today: " + nameList(todayLeft) + "." : ""}` : dailyStatus();
+  if (plan) return habits.length ? `${trackerReplyVoice()} Which habit is getting stuck, and what's making it hard to start?${todayLeft.length ? " Still due today: " + nameList(todayLeft) + "." : ""}` : dailyStatus();
   if (/\b(?:how am i doing|what(?:'s| is) left|what(?:'s| is) due|progress|check-ins|today's habits|today's plan|anything left|what did i (?:log|check off|finish)(?: today)?)\b/.test(t)) return dailyStatus();
   if (focus) return status(focus, day, "today") + " Want to see this week's check-ins or plan the next one?";
   return "I'm not sure how to help with that. If it's about your tracker, name a habit or ask what's logged today or this week.";
