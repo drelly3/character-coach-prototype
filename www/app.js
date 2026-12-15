@@ -281,6 +281,7 @@ function fresh() {
     recapsSeen: [], /* month keys whose pictures review already played */
     chat: [], unread: 0, missedNotedFor: null, textsOn: false,
     weekly: [], notes: [], noteFolders: [],
+    challenges: [], /* optional weekly challenges: {week, key, days[], skipped, dropped, xpGranted} */
     plan: { tier: "free", unlocks: [] }, /* tier: free | c5 | c10 | c20 | unlimited */
   };
 }
@@ -312,6 +313,7 @@ function migrate() {
   }
   if (!S.plan || !S.plan.tier) { S.plan = { tier: "free", unlocks: [] }; changed = true; }
   if (!S.plan.unlocks) { S.plan.unlocks = []; changed = true; }
+  if (!S.challenges) { S.challenges = []; changed = true; }
   if (S.coachFace === undefined) { S.coachFace = null; changed = true; }
   if (changed) save();
 }
@@ -619,6 +621,308 @@ const ARCHETYPES = {
 };
 const ARCH_ART_OLD = { freespirit: "free-spirit", commander: "social-commander", relentless: "demon-grind" };
 const ARCH_ART = Object.fromEntries(Object.keys(ARCHETYPES).map((k) => [k, "/arc-tracker/k/assets/avatars/" + (ARCH_ART_OLD[k] || k) + ".png"]));
+
+/* ----- coach-voice quotes and weekly challenges inside each archetype -----
+   Female-coach daily lines are original quotes written in the spirit of the woman
+   Andrel placed in each archetype on his Dec 9 tier list (Frieren only under Free
+   Spirit; Prodigy pairings confirmed Dec 15). The "by" fields are inspiration
+   notes, not display copy. Quote bylines show the coach and archetype; challenge
+   titles are original.
+   Weekly challenges are optional and themed to the chosen coach's gender. Accepting,
+   ticking, dropping or skipping one never touches habits, streaks or the heat grid;
+   finishing pays +15 XP once. */
+const CHALLENGE_XP = 15;
+const ARCHETYPE_LINES = {
+  freespirit: {
+    femaleQuotes: [
+      { by: "Frieren", q: "A little fun every day outlasts a lot of effort once in a while." },
+      { by: "Frieren", q: "You have more time than you think. Spend some of it enjoying today." },
+      { by: "Frieren", q: "The days you play are part of the training too." },
+      { by: "Frieren", q: "Small detours are where the good stories hide. Take one, then check in." },
+      { by: "Frieren", q: "Consistency doesn't have to be serious to be real." },
+    ],
+    challenges: {
+      female: [
+        { id: "fs-f-1", name: "The Detour Challenge", task: "Take a 20-minute walk purely for the fun of it. No errand allowed.", target: 2 },
+      ],
+      male: [
+        { id: "fs-m-1", name: "The Crew Challenge", task: "Do one habit with a friend, or tell a friend about your goal.", target: 1 },
+        { id: "fs-m-2", name: "The Early Finish Challenge", task: "Make one hard thing look easy: finish it early in the day.", target: 2 },
+        { id: "fs-m-3", name: "The Smooth Session Challenge", task: "Take one session slow and smooth instead of hard and fast.", target: 2 },
+      ],
+    },
+  },
+  underdog: {
+    femaleQuotes: [
+      { by: "Uraraka", q: "Starting behind just means your progress is easier to see. Log today's." },
+      { by: "Maki", q: "No one hands you strength. You build it rep by rep, and you're building." },
+      { by: "Sakura", q: "You're not the person who started this. Prove it again today." },
+      { by: "Uraraka", q: "Lighten the load, not the standard. One honest check-in is enough." },
+      { by: "Maki", q: "They can doubt the odds. They can't do your reps for you." },
+    ],
+    challenges: {
+      female: [
+        { id: "ud-f-1", name: "The Prove-It Challenge", task: "Finish one thing you were sure you couldn't, even a small version of it.", target: 2 },
+        { id: "ud-f-2", name: "The Full Standard Challenge", task: "No shortcuts: do one workout or work session at full standard, every rep.", target: 3 },
+        { id: "ud-f-3", name: "The Study-Up Challenge", task: "Learn one thing that makes you better at your goal and write down what you learned.", target: 2 },
+      ],
+      male: [
+        { id: "ud-m-1", name: "The Show-Up Challenge", task: "Show up on the day you least want to, and log it.", target: 1 },
+        { id: "ud-m-2", name: "The Notes Challenge", task: "Study someone better than you for 15 minutes and take notes.", target: 2 },
+        { id: "ud-m-3", name: "The Fundamentals Challenge", task: "Do the fundamentals once, slowly and correctly.", target: 3 },
+      ],
+    },
+  },
+  believer: {
+    femaleQuotes: [
+      { by: "Usagi", q: "Believing is a practice too. Today's rep is the proof." },
+      { by: "Hinata", q: "Quiet effort counts. Especially on the days nobody sees it." },
+      { by: "Mitsuri", q: "Do it with your whole heart, even the small parts." },
+      { by: "Usagi", q: "Hope plus one logged day beats doubt plus zero." },
+      { by: "Hinata", q: "You don't have to be loud to be stronger than yesterday." },
+    ],
+    challenges: {
+      female: [
+        { id: "be-f-1", name: "The Encouragement Challenge", task: "Encourage one person who's struggling, sincerely and out loud.", target: 2 },
+        { id: "be-f-2", name: "The Quiet Brave Challenge", task: "Do one brave thing quietly, and don't tell anyone until it's done.", target: 1 },
+        { id: "be-f-3", name: "The Whole Heart Challenge", task: "Put your whole heart into one small task and finish it in one sitting.", target: 2 },
+      ],
+      male: [
+        { id: "be-m-1", name: "The Breathing Challenge", task: "Five minutes of slow breathing before you start your day.", target: 4 },
+        { id: "be-m-2", name: "The Buddy Challenge", task: "Get a friend to do one of your habits with you.", target: 1 },
+      ],
+    },
+  },
+  commander: {
+    femaleQuotes: [
+      { by: "Erza", q: "A standard you keep matters more than a speech you give. Hold yours today." },
+      { by: "Tsunade", q: "Lead the day before it leads you. The first rep sets the tone." },
+      { by: "Asuna", q: "Your crew notices consistency. Start with your own check-in." },
+      { by: "Tatsumaki", q: "No waiting for permission. The mission is already on the board." },
+      { by: "Erza", q: "Discipline is armor you put on one piece at a time." },
+    ],
+    challenges: {
+      female: [
+        { id: "co-f-1", name: "The First to Start Challenge", task: "Set the standard once: be the first to start and the one who finishes.", target: 2 },
+        { id: "co-f-2", name: "The Decision Challenge", task: "Make one decision you've been postponing and act on it the same day.", target: 1 },
+        { id: "co-f-3", name: "The Rally Challenge", task: "Organize one thing for your people: a plan, a schedule, a start time.", target: 1 },
+      ],
+      male: [
+        { id: "co-m-1", name: "The Kickoff Challenge", task: "Start one thing and invite others in.", target: 1 },
+      ],
+    },
+  },
+  beacon: {
+    femaleQuotes: [
+      { by: "Mikasa", q: "Protect the streak like it matters, because it does." },
+      { by: "Nezuko", q: "Small and steady carries people further than loud and rare." },
+      { by: "Yor", q: "Take care of the day's work, and the day takes care of the people in it." },
+      { by: "Mikasa", q: "You show up for others. Show up for this too." },
+      { by: "Yor", q: "Even the strongest need a routine. Yours is waiting." },
+    ],
+    challenges: {
+      female: [
+        { id: "bc-f-1", name: "The Guard Duty Challenge", task: "Guard someone's time or focus the way you guard your own.", target: 2 },
+        { id: "bc-f-2", name: "The Future Self Challenge", task: "Do one small act of protection for your future self: prep, rest or cleanup.", target: 3 },
+        { id: "bc-f-3", name: "The Responsibility Challenge", task: "Handle one responsibility you've been avoiding, start to finish.", target: 1 },
+      ],
+      male: [
+        { id: "bc-m-1", name: "The Helping Hand Challenge", task: "Help someone without being asked.", target: 2 },
+        { id: "bc-m-2", name: "The Full Enthusiasm Challenge", task: "Do one session at full enthusiasm, start to finish.", target: 2 },
+        { id: "bc-m-3", name: "The Check-In Challenge", task: "Check in on one person in your crew.", target: 2 },
+      ],
+    },
+  },
+  reborn: {
+    femaleQuotes: [
+      { by: "Violet Evergarden", q: "You are allowed to become someone new, one deliberate day at a time." },
+      { by: "Robin", q: "The past version of you doesn't get a vote on today's check-in." },
+      { by: "Violet Evergarden", q: "Say what today meant, then do tomorrow's first rep." },
+      { by: "Robin", q: "Comebacks are built quietly. This counts." },
+      { by: "Violet Evergarden", q: "Feelings you can name are feelings you can carry. Log the day." },
+    ],
+    challenges: {
+      female: [
+        { id: "rb-f-1", name: "The Three Sentences Challenge", task: "Write three honest sentences about what you're feeling, then do one small task.", target: 2 },
+        { id: "rb-f-2", name: "The Second Attempt Challenge", task: "Revisit one thing you gave up on and give it one more real attempt.", target: 1 },
+      ],
+      male: [
+        { id: "rb-m-1", name: "The Amends Challenge", task: "Make one thing right that you got wrong.", target: 1 },
+        { id: "rb-m-2", name: "The Rematch Challenge", task: "Beat your own number from last week.", target: 1 },
+        { id: "rb-m-3", name: "The Old Self Challenge", task: "Do one thing your old self would have talked you out of.", target: 1 },
+      ],
+    },
+  },
+  prodigy: {
+    /* Andrel's Prodigy pairings (Dec 15): Noelle Silva, Maki Oze, Rin Tohsaka -
+       internal inspiration records only, never displayed. */
+    femaleQuotes: [
+      { by: "Noelle Silva", q: "Talent that isn't trained is just noise. Aim yours at today's rep." },
+      { by: "Maki Oze", q: "Power answers to discipline. Give it clear orders today." },
+      { by: "Rin Tohsaka", q: "Excellence is a habit long before it's a result." },
+      { by: "Noelle Silva", q: "Control comes from practice, not birthright. Practice is on the schedule." },
+      { by: "Rin Tohsaka", q: "Do the small things flawlessly and the big things follow." },
+    ],
+    challenges: {
+      female: [
+        { id: "pr-f-1", name: "The Control Drill Challenge", task: "Pick one habit and do it at the exact same time each day.", target: 3 },
+        { id: "pr-f-2", name: "The Precision Set Challenge", task: "Do one session with form over volume: slower, cleaner, logged.", target: 2 },
+        { id: "pr-f-3", name: "The Flawless Morning Challenge", task: "Complete your first habit before anything else on your phone.", target: 2 },
+      ],
+      male: [
+        { id: "pr-m-1", name: "The Training Week Challenge", task: "Train 4 times this week, any size session counts.", target: 4 },
+        { id: "pr-m-2", name: "The Level-Up Challenge", task: "Level up one skill: practice it 15 minutes past comfortable.", target: 2 },
+        { id: "pr-m-3", name: "The Personal Record Challenge", task: "Beat your own record in something measurable.", target: 1 },
+      ],
+    },
+  },
+  relentless: {
+    femaleQuotes: [
+      { by: "Nobara", q: "Do it your way, but do it. Today doesn't grade effort you skip." },
+      { by: "Ryuko", q: "Don't overthink the fight. Swing, then swing again." },
+      { by: "Nobara", q: "Confident isn't loud. It's checking in again when yesterday was ugly." },
+      { by: "Ryuko", q: "You're not done until you say you're done." },
+      { by: "Nobara", q: "One more day at full honesty beats a week of pretending." },
+    ],
+    challenges: {
+      female: [
+        { id: "rl-f-1", name: "The Your Way Challenge", task: "Do one workout or work session exactly your way, no comparisons.", target: 2 },
+        { id: "rl-f-2", name: "The Anyway Challenge", task: "On your hardest day this week, do one rep anyway and log it.", target: 1 },
+      ],
+      male: [
+        { id: "rl-m-1", name: "The Finisher Challenge", task: "Finish one hard thing you'd normally quit halfway through.", target: 1 },
+        { id: "rl-m-2", name: "The Full Focus Challenge", task: "Train alone with full focus: no music, no company, no scrolling.", target: 2 },
+        { id: "rl-m-3", name: "The Hard One Challenge", task: "Do the thing you're avoiding.", target: 3 },
+      ],
+    },
+  },
+  strategist: {
+    femaleQuotes: [
+      { by: "Kaguya", q: "The plan that survives contact with a busy day is the one that wins." },
+      { by: "Shinobu", q: "A small, precise step beats a grand intention. Take the step." },
+      { by: "Hange", q: "Stay curious about your own patterns. Today's data point matters." },
+      { by: "Nami", q: "Chart the course in the morning, sail it by night." },
+      { by: "Kaguya", q: "Outsmart your excuses. You know them by name by now." },
+    ],
+    challenges: {
+      female: [
+        { id: "st-f-1", name: "The Night-Before Challenge", task: "Win one day in advance: plan tomorrow down to the first move, tonight.", target: 2 },
+        { id: "st-f-2", name: "The Pattern Challenge", task: "Study your own week like data: write down one pattern and one fix.", target: 1 },
+        { id: "st-f-3", name: "The Experiment Challenge", task: "Run one small experiment on your routine and note the result.", target: 2 },
+      ],
+      male: [
+        { id: "st-m-1", name: "The Three Moves Challenge", task: "Write this week's goal and the three moves that get you there.", target: 1 },
+        { id: "st-m-2", name: "The 20-Minute Plan Challenge", task: "Spend 20 minutes planning tomorrow.", target: 3 },
+        { id: "st-m-3", name: "The Assumption Challenge", task: "Write down one assumption you're making, then test it.", target: 2 },
+      ],
+    },
+  },
+};
+function dailyLine() {
+  const c = coach();
+  const a = ARCHETYPE_LINES[S.archetype];
+  if (S.coachFace === "female" && a && a.femaleQuotes && a.femaleQuotes.length) {
+    const days = localDayNumber(new Date());
+    return { text: a.femaleQuotes[days % a.femaleQuotes.length].q, arch: true };
+  }
+  if (streak() >= 7) return { text: "Seven straight. You're becoming the person everyone else talks about.", arch: false };
+  return { text: c.daily[dayOfYear() % c.daily.length], arch: false };
+}
+function challengePool() {
+  const a = ARCHETYPE_LINES[S.archetype];
+  if (!a) return [];
+  return a.challenges[S.coachFace === "female" ? "female" : "male"] || [];
+}
+// Encode the local calendar date as a day number so DST and UTC midnight do not shift check-ins.
+function localDayNumber(d) { return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; }
+function challengeLocalDate(d = new Date()) { return new Date(localDayNumber(d) * 864e5).toISOString().slice(0, 10); }
+function challengeWeekKey(d = new Date()) {
+  return new Date((localDayNumber(d) - (d.getDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+}
+const CHALLENGE_DEFS = Object.fromEntries(Object.values(ARCHETYPE_LINES)
+  .flatMap(({ challenges }) => Object.values(challenges).flat()).map((c) => [c.id, c]));
+function offeredChallenge() {
+  const pool = challengePool();
+  if (!pool.length) return null;
+  const wkIndex = Math.floor(Date.parse(challengeWeekKey()) / 6048e5);
+  return pool[wkIndex % pool.length];
+}
+function challengeRecsThisWeek() { return (S.challenges || []).filter((x) => x.week === challengeWeekKey()); }
+function activeChallenge() {
+  const rec = challengeRecsThisWeek().find((x) => !x.skipped && !x.dropped);
+  if (!rec) return null;
+  const def = CHALLENGE_DEFS[rec.key];
+  return def ? { rec, def, done: rec.days.length >= def.target } : null;
+}
+function takeChallenge() {
+  const offer = offeredChallenge();
+  if (!offer || activeChallenge()) return;
+  const wk = challengeWeekKey();
+  S.challenges = S.challenges.filter((x) => x.week !== wk);
+  S.challenges.push({ week: wk, key: offer.id, days: [], skipped: false, dropped: false, xpGranted: false, t: Date.now() });
+  save();
+  toast("Challenge accepted. Tap Done today each day you do it.");
+  renderHome();
+}
+function skipChallenge() {
+  if (activeChallenge() || challengeRecsThisWeek().some((x) => x.skipped)) return;
+  S.challenges.push({ week: challengeWeekKey(), key: null, days: [], skipped: true, dropped: false, xpGranted: false, t: Date.now() });
+  save();
+  renderHome();
+}
+function dropChallenge() {
+  const a = activeChallenge();
+  if (!a || a.done) return;
+  a.rec.dropped = true;
+  save();
+  renderHome();
+}
+function tickChallenge() {
+  const a = activeChallenge();
+  if (!a || a.done) return;
+  const t = challengeLocalDate();
+  a.rec.days = a.rec.days.includes(t) ? a.rec.days.filter((d) => d !== t) : a.rec.days.concat(t);
+  if (!a.rec.xpGranted && a.rec.days.length >= a.def.target) {
+    a.rec.xpGranted = true;
+    S.xp += CHALLENGE_XP;
+    toast(a.def.name + " complete. +" + CHALLENGE_XP + " XP");
+  }
+  save();
+  renderHome();
+}
+function challengeCardHTML() {
+  const offer = offeredChallenge();
+  if (!offer) return "";
+  const a = arcOf();
+  const act = activeChallenge();
+  const skipped = !act && challengeRecsThisWeek().some((x) => x.skipped);
+  let mid;
+  if (act) {
+    const doneToday = act.rec.days.includes(challengeLocalDate());
+    mid = act.done
+      ? `<p class="card-note">Complete. +${CHALLENGE_XP} XP earned.</p>`
+      : `<p class="card-note">${escapeHtml(act.def.task)}</p><div class="ch-progress">${act.rec.days.length} of ${act.def.target} day${act.def.target > 1 ? "s" : ""} done</div>`;
+    return `<div class="card challenge-card" style="--hue:${a.hue}">
+      <div class="card-kicker">This week's challenge \u00b7 optional</div>
+      <div class="ch-name">${escapeHtml(act.def.name)}</div>
+      ${mid}
+      <div class="ch-actions">
+        ${act.done ? "" : `<button class="btn ${doneToday ? "ghost" : ""}" id="chTick" type="button">${doneToday ? "Done today \u2713" : "Done today"}</button>`}
+        ${act.done ? "" : `<button class="btn ghost" id="chDrop" type="button">Drop it</button>`}
+      </div>
+      <p class="ch-note">Challenges never count toward your habits or streak.</p></div>`;
+  }
+  return `<div class="card challenge-card" style="--hue:${a.hue}">
+    <div class="card-kicker">This week's challenge \u00b7 optional</div>
+    <div class="ch-name">${escapeHtml(offer.name)}</div>
+    <p class="card-note">${escapeHtml(offer.task)}</p>
+    <div class="ch-progress">${offer.target} day${offer.target > 1 ? "s" : ""} this week \u00b7 +${CHALLENGE_XP} XP</div>
+    <div class="ch-actions">
+      <button class="btn" id="chTake" type="button">Take it on</button>
+      <button class="btn ghost" id="chSkip" type="button" ${skipped ? "disabled" : ""}>${skipped ? "Skipped for this week" : "Not this week"}</button>
+    </div>
+    <p class="ch-note">Challenges never count toward your habits or streak.</p></div>`;
+}
 const TRAITS = [
   { key: "discipline", name: "Discipline", from: "your first habit" },
   { key: "consistency", name: "Consistency", from: "full clears and streaks" },
@@ -719,10 +1023,10 @@ function renderHome() {
   const c = coach();
   const ds = todayStr();
   const day = S.log[ds] || {};
-  const line = streak() >= 7 ? "Seven straight. You're becoming the person everyone else talks about." : c.daily[dayOfYear() % c.daily.length];
+  const dl = dailyLine();
   const week = weekDates();
   screen.innerHTML = `
-    <div class="daily-quote"><p class="q">\u201c${line}\u201d</p><div class="by">${c.name} \u00b7 your coach</div></div>
+    <div class="daily-quote"><p class="q">\u201c${dl.text}\u201d</p><div class="by">${c.name} \u00b7 ${dl.arch ? arcOf().title : "your coach"}</div></div>
     ${rankCardHTML(c)}
     ${installHelpHTML()}
     <div class="stat-row">
@@ -751,6 +1055,7 @@ function renderHome() {
           <div class="dots">${(S.log[w.ds] ? S.habits.map((h) => S.log[w.ds][h.id] ? `<i style="background:${TAGS[h.tag].color}"></i>` : "") : []).join("")}</div>
         </div>`).join("")}</div>
     </div>
+    ${challengeCardHTML()}
     <button class="btn ghost" id="widgetbtn">Preview home-screen widget</button>
     <div class="card">
       <div class="set-row">
@@ -807,6 +1112,14 @@ function renderHome() {
   if (proofRemove) proofRemove.onclick = () => { delete S.log[ds].h1; delete S.proofs[ds]; save(); renderHome(); };
   document.getElementById("widgetbtn").onclick = () => go("widget");
   document.getElementById("texttoggle").onclick = () => flipTexts(renderHome);
+  const chTake = document.getElementById("chTake");
+  if (chTake) chTake.onclick = () => takeChallenge();
+  const chSkip = document.getElementById("chSkip");
+  if (chSkip) chSkip.onclick = () => skipChallenge();
+  const chTick = document.getElementById("chTick");
+  if (chTick) chTick.onclick = () => tickChallenge();
+  const chDrop = document.getElementById("chDrop");
+  if (chDrop) chDrop.onclick = () => dropChallenge();
   document.getElementById("wrSave").onclick = () => {
     const went = document.getElementById("wr_went").value.trim().slice(0, 400);
     const advice = document.getElementById("wr_advice").value.trim().slice(0, 400);
@@ -1503,7 +1816,7 @@ function openNewArc() {
     if (keep) keep.onclick = () => { S.archetype=pick; save(); dialog.close(); toast('Switched to '+title+'. Your progress is unchanged.'); };
     dialog.querySelector('#naGo').onclick = () => {
       if (!title) return;
-      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, habitPhotos:{}, dayPhotos:{}, recapsSeen:[], weekly:[], missedNotedFor:null});
+      saveSetupState({...S, archetype:pick, xp:0, log:{}, proofs:{}, habitPhotos:{}, dayPhotos:{}, recapsSeen:[], weekly:[], challenges:[], missedNotedFor:null});
       importState=null; dialog.close(); go('home'); window.scrollTo(0,0); toast('Week 1 starts as '+title+'.');
     };
   };
@@ -1692,6 +2005,7 @@ function wireImportBox(){
 const APP_TOUR = [
   ["Check off your habits", "In Progress, tap a habit when it's done. Add a proof photo to check off your non-negotiable. Use Add photos of your day for pictures that don't count toward a habit."],
   ["Watch your arc grow", "Progress shows your streak, XP and rank. Full-clear days move you up the ranks. Your arc gallery keeps your photos together."],
+  ["This week's challenge", "Each week your coach offers one optional challenge from your archetype, in your coach's style. Take it on for bonus XP, or skip it - skipping never touches your habits or streak."],
   ["Talk to your coach", "In Chat, ask about your habits, what's due, or your progress."],
   ["Make it yours", "In Setup, name your habits, set their schedules and manage reminders. You can take this tour again anytime."]
 ];
@@ -2109,7 +2423,7 @@ function coachReply(text) {
 function renderWidget() {
   setTabs("home");
   const c = coach();
-  const line = c.daily[dayOfYear() % c.daily.length];
+  const line = S.coachFace === "female" ? dailyLine().text : c.daily[dayOfYear() % c.daily.length];
   const week = weekDates();
   screen.innerHTML = `
     <h1>Home-screen widget</h1>
