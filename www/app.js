@@ -266,9 +266,23 @@ function hasAccess() {
 }
 
 /* ---------------- state ---------------- */
-const KEY = "cc-state-v1";
+const LEGACY_STATE_KEY = "cc-state-v1";
+const PROFILE = document.querySelector('meta[name="arc-tracker-profile"]')?.content || "";
+const PROFILE_REQUIRED = ACCESS.serverGated;
+const PROFILE_VALID = /^[a-f0-9]{64}$/.test(PROFILE);
+function profileStorageKey(key) { return PROFILE_VALID ? `${key}:profile:${PROFILE}` : key; }
+const KEY = profileStorageKey(LEGACY_STATE_KEY);
+const PROFILE_SIGNAL = "arc-tracker-active-browser-profile-v1";
+const PROFILE_SESSION_URL = new URL("./__profile_session", document.currentScript?.src || location.href);
+let profileCurrent = !PROFILE_REQUIRED || PROFILE_VALID;
+let profileForeground = !PROFILE_REQUIRED;
+function hasLegacyProfile() {
+  try { return PROFILE_REQUIRED && PROFILE_VALID && document.querySelector('meta[name="arc-tracker-recovery-note"][content="yes"]') && !!localStorage.getItem(LEGACY_STATE_KEY); }
+  catch { return false; }
+}
 let S = load();
 function load() {
+  if (!profileCurrent) return fresh();
   try { return JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { return fresh(); }
 }
 function fresh() {
@@ -318,7 +332,7 @@ function migrate() {
   if (changed) save();
 }
 migrate();
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { if (profileCurrent) localStorage.setItem(KEY, JSON.stringify(S)); }
 function coach() { return COACHES[S.coachFace] || COACHES.male; }
 function todayStr(d) { d = d || new Date(); return d.toISOString().slice(0, 10); }
 function yesterdayStr() { const d = new Date(); d.setDate(d.getDate() - 1); return todayStr(d); }
@@ -1260,7 +1274,7 @@ function supportHTML() {
 }
 
 const SUPPORT_WEEK = 7 * 24 * 60 * 60 * 1000;
-const SUPPORT_LAST_KEY = "cc-donation-nudge-v1";
+const SUPPORT_LAST_KEY = profileStorageKey("cc-donation-nudge-v1");
 let supportReminderTimer = 0;
 let supportCheckedToday = "";
 function scheduleSupportReminder() {
@@ -1677,12 +1691,13 @@ const reminderTime = () => /^([01]\d|2[0-3]):[0-5]\d$/.test(S.reminderTime || ''
 const notificationPermission = () => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
 const iosNeedsInstall = () => (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
 async function showArcNotification(title, body, tag) {
-  if (notificationPermission() !== 'granted') return false;
+  if (!profileCurrent || (PROFILE_REQUIRED && !profileForeground) || (PROFILE_REQUIRED && document.hidden) || notificationPermission() !== 'granted') return false;
+  if (PROFILE_VALID) tag = `arc-profile-${PROFILE}-${tag || "coach"}`;
   try { new Notification(title, { body, tag }); return true; } catch (_) {}
   if (!('serviceWorker' in navigator)) return false;
   try {
     const reg = await navigator.serviceWorker.register('reminder-sw.js', {scope: './'});
-    if (!reg.active) return false;
+    if (!reg.active || !profileCurrent || (PROFILE_REQUIRED && document.hidden)) return false;
     await reg.showNotification(title, {body, tag}); return true;
   } catch (_) { return false; }
 }
@@ -1822,7 +1837,7 @@ function openNewArc() {
   };
   draw(); dialog.showModal();
 }
-function saveSetupState(next) { localStorage.setItem(KEY, JSON.stringify(next)); S = next; }
+function saveSetupState(next) { if (!profileCurrent) return; localStorage.setItem(KEY, JSON.stringify(next)); S = next; }
 function askErase() {
   const dialog = document.getElementById('setupDialog');
   dialog.setAttribute('aria-labelledby','wipeTitle');
@@ -2079,7 +2094,7 @@ function renderSetup() {
       <h2>Erase everything</h2>
       <div class="setup-box"><p>Clears your local log, habits, character, goals, notes and proof on this device. To keep your habits and go back to Week 1, use Start a new arc instead.</p>
       <button type="button" class="btn ghost danger" id="wipeBtn">Erase everything</button></div>`)}
-    ${ACCESS.serverGated ? `<section class="setup-box" aria-label="Session"><h2>Session</h2><p>Log out on this browser without erasing your saved habits, progress, notes or chat.</p><form method="post" action="./__logout"><button type="submit" class="btn ghost">Log out</button></form></section>` : ""}
+    ${ACCESS.serverGated ? `<section class="setup-box" aria-label="Session"><h2>Session</h2><p>Log out on this browser without erasing this key's saved tracker.</p><form data-profile-logout method="post" action="./__logout"><button type="submit" class="btn ghost">Log out</button></form></section>` : ""}
     <dialog id="setupDialog" class="setup-dialog"></dialog>
   `;
   document.querySelectorAll("#screen details.set-group").forEach((d) =>
@@ -2206,7 +2221,7 @@ function chatDisplayMessage(m, i) {
   }
   return { who, text, time };
 }
-const PRIVATE_CONTEXT_KEY = "cc-private-coach-context-v1";
+const PRIVATE_CONTEXT_KEY = profileStorageKey("cc-private-coach-context-v1");
 function readPrivateContext() {
   try { return localStorage.getItem(PRIVATE_CONTEXT_KEY) === "on"; } catch { return false; }
 }
@@ -2464,10 +2479,48 @@ function renderWidget() {
 }
 
 /* ---------------- router ---------------- */
+function offerOwnerRecovery() {
+  if (!hasLegacyProfile()) return;
+  const note = document.createElement("div");
+  note.className = "card";
+  note.innerHTML = `<h2>Older tracker data found</h2><p class="sub">This browser has older data that wasn't tied to an access key. Only restore it if all the saved habits, photos, notes and chats are yours. Your older copy will stay saved. Coach notifications and reminders won't turn on automatically.</p><button class="btn ghost" type="button">Restore my older tracker</button><p role="status" class="sub"></p>`;
+  screen.prepend(note);
+  const button = note.querySelector("button"), status = note.querySelector('[role="status"]');
+  button.onclick = async () => {
+    if (!confirm("Restore your own older tracker to this owner key? Do not continue if another person's data may be in it.")) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(PROFILE_SESSION_URL, {cache:"no-store",credentials:"same-origin"});
+      if (!response.ok || (await response.json()).profile !== PROFILE || !profileCurrent || KEY === LEGACY_STATE_KEY) {
+        status.textContent = "The session changed. Reload and open your owner tracker before trying again.";
+        return;
+      }
+      if (localStorage.getItem(KEY) !== null) {
+        status.textContent = "This key already has saved data. Nothing was overwritten.";
+        return;
+      }
+      const prior = JSON.parse(localStorage.getItem(LEGACY_STATE_KEY));
+      if (!prior || prior.onboarded !== true || !Array.isArray(prior.habits) || !prior.log || typeof prior.log !== "object" || Array.isArray(prior.log)) {
+        status.textContent = "The older record could not be restored automatically. It was left untouched.";
+        return;
+      }
+      const copy = { ...fresh(), ...prior, remindersOn:false, textsOn:false };
+      localStorage.setItem(KEY, JSON.stringify(copy)); // Atomic: quota errors leave the original untouched.
+      location.reload();
+    } catch {
+      status.textContent = "Could not restore the older tracker on this browser. Your original data was not erased.";
+    } finally { button.disabled = false; }
+  };
+}
 function route() {
+  if (!profileCurrent) return;
   const r = (location.hash || "#/home").replace("#/", "");
   if (!(params.get("demo") && !ACCESS.serverGated) && !hasAccess()) return renderGate();
-  if (!S.onboarded && r !== "onboarding") return renderOnboarding();
+  if (!S.onboarded) {
+    renderOnboarding();
+    if (ob.step === 0) offerOwnerRecovery();
+    return;
+  }
   if (r === "onboarding") return renderOnboarding();
   if (r === "reveal") return renderReveal();
   if (r === "chat") return renderChat();
@@ -2532,7 +2585,7 @@ if (!ACCESS.serverGated) {
 }
 /* plan previews: ?plan=c10 demos a tier; ?unlocked=c10 is the URL Stripe returns buyers to after checkout */
 const planParam = params.get("plan") || params.get("unlocked");
-if (planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
+if (profileCurrent && planParam && PAYMENTS.products.some((p) => p.id === planParam)) {
   S.plan = { tier: planParam, unlocks: (S.plan && S.plan.unlocks) || [] };
   save();
   if (params.get("unlocked")) setTimeout(() => toast("Purchase confirmed - your coaches are unlocked"), 600);
@@ -2602,12 +2655,87 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-open-support]");
   if (t) { e.preventDefault(); openSupport(); }
 });
-checkMiss();
-window.addEventListener("hashchange", route);
-route();
-
-setInterval(checkSetupReminders, 15000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSetupReminders(); });
-
-// Revalidate a protected page restored by browser Back/Forward, including after Log out.
-if (ACCESS.serverGated) window.addEventListener("pageshow", event => { if(event.persisted) location.reload(); });
+function setProfileCovered(covered) {
+  profileForeground = !covered;
+  // visibility also covers dialogs and overlays attached directly to body.
+  document.documentElement.style.visibility = covered ? "hidden" : "";
+}
+function invalidateProfile() {
+  if (!profileCurrent) return;
+  profileCurrent = false;
+  setProfileCovered(true);
+  privateWorker?.terminate();
+  privateWorker = null;
+  privateThread.talk = [];
+  privateThread.progress = [];
+  S = fresh();
+}
+async function recheckProfile() {
+  if (!PROFILE_REQUIRED || !profileCurrent || document.hidden) return;
+  setProfileCovered(true);
+  try {
+    const response = await fetch(PROFILE_SESSION_URL, {cache:"no-store",credentials:"same-origin"});
+    if (!response.ok || (await response.json()).profile !== PROFILE) {
+      invalidateProfile();
+      location.reload();
+      return;
+    }
+    if (!document.hidden && profileCurrent) { setProfileCovered(false); return true; }
+  } catch {
+    // A dropped connection is not evidence that this is still the same session.
+    // Reloading is the recovery path. Don't show another key's saved screen.
+    if (!profileCurrent || document.hidden) return;
+    document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+    document.getElementById("notif-banner")?.classList.add("hidden");
+    screen.innerHTML = '<h1>Could not check this session</h1><p>Reconnect and reload to open your saved tracker.</p><button type="button" id="profileRetry" class="btn">Reload</button>';
+    document.getElementById("tabbar").classList.add("hidden");
+    document.getElementById("headerBadge").textContent = "Coach";
+    document.getElementById("profileRetry").onclick = () => location.reload();
+    profileCurrent = false;
+    setProfileCovered(false);
+  }
+}
+if (profileCurrent) {
+  if (PROFILE_REQUIRED) {
+    window.addEventListener("storage", event => {
+      if (event.key !== PROFILE_SIGNAL || event.newValue === PROFILE) return;
+      invalidateProfile();
+      if (/^signed-out:/.test(event.newValue || "")) {
+        window.addEventListener("focus", () => location.reload(), {once:true});
+      } else location.reload();
+    });
+    document.addEventListener("submit", event => {
+      if (event.target.matches("[data-profile-logout]")) {
+        setProfileCovered(true);
+        try { localStorage.setItem(PROFILE_SIGNAL, "signed-out:" + Date.now()); } catch {}
+      }
+    });
+    window.addEventListener("pagehide", () => setProfileCovered(true));
+    window.addEventListener("pageshow", event => { if (event.persisted) recheckProfile(); });
+  }
+  const startTracker = () => {
+    if (PROFILE_REQUIRED) {
+      try { localStorage.setItem(PROFILE_SIGNAL, PROFILE); } catch {}
+    }
+    checkMiss();
+    window.addEventListener("hashchange", route);
+    route();
+    setInterval(checkSetupReminders, 15000);
+  };
+  if (PROFILE_REQUIRED) {
+    const startVerified = () => recheckProfile().then(ok => { if (ok) startTracker(); });
+    if (document.hidden) document.addEventListener("visibilitychange", function firstVisible() {
+      if (!document.hidden) { document.removeEventListener("visibilitychange", firstVisible); startVerified(); }
+    });
+    else startVerified();
+  } else startTracker();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && PROFILE_REQUIRED) setProfileCovered(true);
+    else if (!document.hidden) {
+      if (PROFILE_REQUIRED) recheckProfile().then(ok => { if (ok) checkSetupReminders(); });
+      else checkSetupReminders();
+    }
+  });
+} else {
+  screen.innerHTML = '<h1>Your tracker could not open</h1><p>Reload to check this session. No saved data was changed.</p>';
+}

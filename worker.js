@@ -13,6 +13,8 @@ async function sha256(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
+// Separate the browser storage namespace from the credential used by the gate.
+const profileId = (sessionHash) => sha256("arc-tracker:browser-profile:v1:" + sessionHash);
 async function validHashes(env) {
   // each entry is KEY or KEY=Name (the name is only a label for whoever was given that key)
   const keys = String(env.COACH_KEYS || "").split(/[,\n]/).map((e) => e.split("=")[0].trim().toUpperCase()).filter(Boolean);
@@ -43,7 +45,7 @@ input{width:100%;box-sizing:border-box;padding:14px;border-radius:8px;border:1px
 button{width:100%;margin-top:10px;padding:14px;border-radius:8px;border:1px solid #2BDCFF;background:#17404f;color:#2BDCFF;font-weight:700;font-size:15px}
 .request{margin:20px 0 0}.request a{color:#2BDCFF}.e{color:#ff8a8a;margin-top:12px;font-size:14px}</style></head><body><form class="b" method="POST" action="${action}">
 <section id="promo-slot"><!-- promo video + highlights go here; public files live under /promo/ --></section>
-<h1>${switching ? "Switch access key" : "Enter your access key"}</h1><p>${switching ? "Enter the key for the session you want to use. This does not clear saved progress on this device." : "Arc Tracker is live. Enter your key to choose your Coach."}</p>
+<h1>${switching ? "Switch access key" : "Enter your access key"}</h1><p>${switching ? "Enter the access key for the tracker you want to open. Other trackers stay saved on this device." : "Arc Tracker is live. Enter your key to choose your Coach."}</p>
 <input name="key" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" autofocus><button type="submit">Unlock</button>
 ${error ? '<div class="e">That key did not work.</div>' : ""}
 <p class="request">Don't have a key yet? <a href="mailto:Contact@joinkaminari.com?subject=Arc%20Tracker%20access%20request">Request access</a>.</p></form></body></html>`;
@@ -65,6 +67,7 @@ export default {
     try { canonicalPath = new URL(decodeURIComponent(path),url.origin).pathname; }
     catch { return new Response(null,{status:400}); }
     const computeAsset = /(?:^|\/)(?:coach-compute|coach-runtime)\.mjs\/?$/i.test(canonicalPath);
+    let activeProfile, showRecoveryNote = false;
     if (LOCKED) {
     const hashes = await validHashes(env);
 
@@ -118,6 +121,12 @@ export default {
     if (!path.startsWith("/promo/") && (!c || !hashes.includes(c))) {
       return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
     }
+    if ((path === "/" || path === "/index.html" || path === "/__profile_session") && c && hashes.includes(c)) activeProfile = await profileId(c);
+    if (activeProfile && (path === "/" || path === "/index.html")) showRecoveryNote = await ownerCoachAllowed(env,c);
+    if (path === "/__profile_session") {
+      if (request.method !== "GET") return new Response(null,{status:405,headers:{Allow:"GET"}});
+      return Response.json({ profile: activeProfile }, {headers:{"Cache-Control":"private, no-store"}});
+    }
     if (path === "/__coach_flags") {
       if (request.method !== "GET") return new Response(null,{status:405,headers:{Allow:"GET"}});
       return Response.json({ localCoach: await ownerCoachAllowed(env,c) },{headers:{"Cache-Control":"private, no-store"}});
@@ -159,6 +168,12 @@ export default {
     // asset redirects (like /index.html to /) must keep the /arctracker prefix
     const loc = out.headers.get("Location");
     if (hasPrefix && loc && loc.startsWith("/") && !loc.startsWith("//")) out.headers.set("Location", base + loc);
+    if (activeProfile && res.ok && (path === "/" || path === "/index.html") &&
+        out.headers.get("Content-Type")?.includes("text/html")) {
+      return new HTMLRewriter().on("head", {
+        element(head) { head.prepend(`<meta name="arc-tracker-profile" content="${activeProfile}">${showRecoveryNote ? '<meta name="arc-tracker-recovery-note" content="yes">' : ""}`, {html:true}); }
+      }).transform(out);
+    }
     return out;
   },
 };
