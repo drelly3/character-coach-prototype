@@ -108,8 +108,9 @@ export default {
       if (hashes.includes(h)) return new Response(null, { status: 303, headers: { Location: to, "Set-Cookie": setCookie(h), "Cache-Control": "no-store" } });
       return gate(base + "/__unlock", true);
     }
-    // the install manifest is fetched without cookies; it holds only the app name and an icon path
-    if (path === "/manifest.webmanifest") {
+    // Safari can fetch the install manifest and these three branded PNGs without cookies.
+    if ((request.method === "GET" || request.method === "HEAD") &&
+        (path === "/manifest.webmanifest" || /^\/assets\/(?:1-arc-anime-mindset-180|2-arc-anime-mindset-192|3-arc-anime-mindset-512)\.png$/.test(path))) {
       return env.ASSETS.fetch(new Request(new URL(path, url), request));
     }
     // Marketing assets are public; all app pages and app scripts need a key.
