@@ -456,7 +456,8 @@ function toast(msg) {
 }
 
 /* ----- onboarding ----- */
-let ob = { step: 0, coachFace: null, habits: [], customTag: "gym", answers: [], archetype: null };
+function newOnboarding() { return { step:0, coachFace:null, habits:[], customTag:"gym", customName:"", answers:[], archetype:null }; }
+let ob = newOnboarding();
 /* The key gate: first thing seen until a key checks out, exactly like the Arc beta. */
 function renderGate() {
   tabbar.classList.add("hidden");
@@ -496,6 +497,14 @@ function quizResult() {
   return best;
 }
 
+function moveOnboarding(step) {
+  if (!profileCurrent || S.onboarded) return;
+  ob.step = step;
+  renderOnboarding();
+  screen.scrollTop = 0;
+  const heading = screen.querySelector("h1");
+  if (heading) { heading.tabIndex = -1; heading.focus({preventScroll:true}); }
+}
 function renderOnboarding() {
   setHeader();
   tabbar.classList.add("hidden");
@@ -504,14 +513,14 @@ function renderOnboarding() {
   if (ob.step === 0) {
     screen.innerHTML = `${dots}
       <h1>Pick your coach</h1>
-      <p class="sub">Same daily texts and check-ins, your pick of face. You can reset and switch any time.</p>
+      <p class="sub">Pick a coach for your check-ins and habit advice. You can come back to change your pick before finishing setup.</p>
       <div class="coach-pick" id="coachPick">
-        <button class="coach-opt ${ob.coachFace === "female" ? "sel" : ""}" data-f="female" type="button">
+        <button class="coach-opt ${ob.coachFace === "female" ? "sel" : ""}" data-f="female" type="button" aria-pressed="${ob.coachFace === "female"}">
           <img src="assets/3-coach-female.png" alt="Coach">
           <b>Coach</b>
           <small>Female</small>
         </button>
-        <button class="coach-opt ${ob.coachFace === "male" ? "sel" : ""}" data-f="male" type="button">
+        <button class="coach-opt ${ob.coachFace === "male" ? "sel" : ""}" data-f="male" type="button" aria-pressed="${ob.coachFace === "male"}">
           <img src="assets/coach-male.png" alt="Coach">
           <b>Coach</b>
           <small>Male</small>
@@ -519,7 +528,8 @@ function renderOnboarding() {
       </div>
       <button class="btn" id="next" ${ob.coachFace ? "" : "disabled"}>Continue</button>`;
     document.querySelectorAll("#coachPick .coach-opt").forEach((b) => (b.onclick = () => { ob.coachFace = b.dataset.f; renderOnboarding(); }));
-    document.getElementById("next").onclick = () => { ob.step = 2; renderOnboarding(); screen.scrollTop = 0; };
+    document.getElementById("next").onclick = () => moveOnboarding(2);
+    offerOwnerRecovery();
   } else if (ob.step === 3) {
     screen.innerHTML = `${dots}
       <button class="btn ghost arch-back" type="button" id="backToArchetypes">Back to archetypes</button>
@@ -528,12 +538,13 @@ function renderOnboarding() {
       <div class="chip-row" id="habits">${HABIT_PRESETS.map((h) =>
         `<button class="chip ${ob.habits.some((x) => x.name === h.name) ? "sel" : ""}" data-name="${h.name}" type="button"><span class="tag-dot" style="background:${TAGS[h.tag].color}"></span>${h.name}</button>`).join("")}</div>
       <div class="custom-habit">
-        <input id="customName" type="text" maxlength="30" placeholder="Add your own habit" value="">
+        <input id="customName" type="text" maxlength="30" placeholder="Add your own habit" value="${escapeHtml(ob.customName)}">
         <div class="chip-row" id="customTag">${Object.keys(TAGS).map((t) => `<button class="chip tag-chip ${(ob.customTag || "gym") === t ? "sel" : ""}" data-t="${t}" type="button"><span class="tag-dot" style="background:${TAGS[t].color}"></span>${TAGS[t].label}</button>`).join("")}</div>
         <button class="btn ghost" id="addCustom" type="button" ${ob.habits.length < 3 ? "" : "disabled"}>Add habit</button>
       </div>
       <button class="btn" id="next" ${ob.habits.length ? "" : "disabled"}>Start my arc (${ob.habits.length}/3)</button>`;
-    document.getElementById("backToArchetypes").onclick = () => { ob.step = 2; renderOnboarding(); screen.scrollTop = 0; };
+    document.getElementById("backToArchetypes").onclick = () => moveOnboarding(2);
+    document.getElementById("customName").oninput = (e) => { ob.customName = e.target.value; };
     document.querySelectorAll("#habits .chip").forEach((c) => (c.onclick = () => {
       const name = c.dataset.name;
       const preset = HABIT_PRESETS.find((p) => p.name === name);
@@ -546,10 +557,12 @@ function renderOnboarding() {
       const name = document.getElementById("customName").value.trim();
       if (name && ob.habits.length < 3 && !ob.habits.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
         ob.habits.push({ name, tag: ob.customTag || "gym" });
+        ob.customName = "";
         renderOnboarding();
       }
     };
     document.getElementById("next").onclick = () => {
+      if (!profileCurrent || S.onboarded || !ob.coachFace || !Object.hasOwn(ARCHETYPES, ob.archetype) || !ob.habits.length) return;
       S.coachFace = ob.coachFace;
       S.archetype = ob.archetype;
       S.goal = null;
@@ -570,19 +583,15 @@ function renderOnboarding() {
       <div class="quiz-q">${question.q}</div>
       <div id="ans" class="quiz-ans">${question.answers.map((a, i) => `<button class="quiz-a" data-i="${i}" type="button">${a.t}</button>`).join("")}</div>
       <button class="btn ghost" id="skipQuiz" type="button">Back to archetypes</button>`;
-    document.getElementById("skipQuiz").onclick = () => { ob.answers = []; ob.step = 2; renderOnboarding(); };
+    document.getElementById("skipQuiz").onclick = () => moveOnboarding(2);
     document.querySelectorAll("#ans .quiz-a").forEach((b) => (b.onclick = () => {
       ob.answers.push(question.answers[Number(b.dataset.i)].a);
-      if (ob.answers.length >= QUIZ.length) {
-        ob.step = 2;
-        screen.scrollTop = 0;
-      }
-      renderOnboarding();
+      moveOnboarding(ob.answers.length >= QUIZ.length ? 2 : 1);
     }));
   } else {
     const taken = ob.answers.length >= QUIZ.length;
     const match = taken ? quizResult() : null;
-    screen.innerHTML = `${dots}<section class="classic-picker" aria-labelledby="pickerTitle">
+    screen.innerHTML = `${dots}<button class="btn ghost arch-back" type="button" id="backToCoach">Back to coach</button><section class="classic-picker" aria-labelledby="pickerTitle">
       <div class="pick-kicker">Choose your archetype</div>
       <h1 id="pickerTitle" tabindex="-1">Which one are you?</h1>
       <p class="pick-sub">${taken ? `The quiz matched you with <b>${ARCHETYPES[match].title}</b>. Choose that card or any other.` : "Read each one, then tap the one that sounds most like you. You can change it later."}</p>
@@ -590,13 +599,14 @@ function renderOnboarding() {
         const a = ARCHETYPES[key];
         return `<button class="pick-card${match === key ? ' pick-match' : ''}" type="button" data-pick-arc="${key}" style="--hue:${a.hue}">
           <img src="${ARCH_ART[key]}" width="84" height="84" alt="">
-          <span class="pick-text"><b>${a.title}</b><span class="pick-line">“${escapeHtml(quote)}”</span>${match === key ? '<span class="pick-match-label">Quiz match</span>' : ''}</span>
+          <span class="pick-text"><b>${a.title}</b><span class="pick-line">“${escapeHtml(quote)}”</span>${match === key ? '<span class="pick-match-label">Quiz match</span>' : ''}${ob.archetype === key ? '<span class="pick-match-label">Your pick</span>' : ''}</span>
         </button>`;
       }).join("")}</div>
-      <button type="button" class="pick-quiz" id="takeQuiz">${taken ? "Take the archetype quiz again" : "Not sure? Take the archetype quiz"}</button>
+      <button type="button" class="pick-quiz" id="takeQuiz">${taken ? "Take the archetype quiz again" : ob.answers.length ? "Resume the archetype quiz" : "Not sure? Take the archetype quiz"}</button>
     </section>`;
-    document.getElementById("takeQuiz").onclick = () => { ob.answers = []; ob.step = 1; renderOnboarding(); screen.scrollTop = 0; };
-    document.querySelectorAll("[data-pick-arc]").forEach(b => (b.onclick = () => { ob.archetype = b.dataset.pickArc; ob.step = 3; renderOnboarding(); screen.scrollTop = 0; }));
+    document.getElementById("backToCoach").onclick = () => moveOnboarding(0);
+    document.getElementById("takeQuiz").onclick = () => { if (taken) ob.answers = []; moveOnboarding(1); };
+    document.querySelectorAll("[data-pick-arc]").forEach(b => (b.onclick = () => { ob.archetype = b.dataset.pickArc; moveOnboarding(3); }));
   }
 }
 
@@ -1853,7 +1863,7 @@ function askErase() {
   dialog.querySelector('#wipeCancel').onclick = () => dialog.close();
   dialog.querySelector('#wipeConfirm').onclick = () => {
     writePrivateContext(false);
-    saveSetupState(fresh()); ob = {step:0,coachFace:null,habits:[],customTag:'gym',answers:[],archetype:null};
+    saveSetupState(fresh()); ob = newOnboarding();
     importState=null; editingReminder=null; setupOpen.clear(); clearTimeout(showBanner._t); document.getElementById('notif-banner').classList.add('hidden');
     dialog.close(); go('onboarding'); window.scrollTo(0,0); toast('Arc Tracker is ready for a fresh start.');
   };
@@ -2526,7 +2536,6 @@ function route() {
   if (!(params.get("demo") && !ACCESS.serverGated) && !hasAccess()) return renderGate();
   if (!S.onboarded) {
     renderOnboarding();
-    if (ob.step === 0) offerOwnerRecovery();
     return;
   }
   if (r === "onboarding") return renderHome();
@@ -2677,6 +2686,7 @@ function invalidateProfile() {
   privateThread.talk = [];
   privateThread.progress = [];
   S = fresh();
+  ob = newOnboarding();
 }
 async function recheckProfile() {
   if (!PROFILE_REQUIRED || !profileCurrent || document.hidden) return;
