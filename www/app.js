@@ -1096,6 +1096,35 @@ function setupHomeScreenHTML() {
     <p><b>Widget:</b> The web app can't add an at-a-glance widget. This preview only shows the design inside Arc Tracker.</p>
     <button type="button" class="btn ghost" id="setupWidgetPreview">Open widget preview</button>`;
 }
+let habitDayMode = "today";
+function habitDayWindow(now = new Date()) {
+  const today = todayStr(now), local = challengeLocalDate(now);
+  const yesterday = new Date(Date.parse(`${local}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+  return { today, yesterday, anchor: `${today}/${local}`, collision: today === yesterday };
+}
+function habitDayDateLabel(ds) {
+  return new Date(ds + "T12:00:00Z").toLocaleDateString(undefined, {month:"short", day:"numeric", timeZone:"UTC"});
+}
+function habitDayMarkup(window) {
+  const showingYesterday = habitDayMode === "yesterday";
+  const ds = showingYesterday ? window.yesterday : window.today;
+  const day = S.log[ds] || {};
+  const missing = Object.keys(S.log).length > 0 && !S.log[window.yesterday];
+  const locked = showingYesterday && window.collision;
+  return `<div class="day-switch" role="group" aria-label="Day to log">
+      <button type="button" data-habit-day="today" class="${showingYesterday ? "" : "on"}" aria-pressed="${!showingYesterday}">Today · ${habitDayDateLabel(window.today)}</button>
+      <button type="button" data-habit-day="yesterday" class="${showingYesterday ? "on" : ""}" aria-pressed="${showingYesterday}">Yesterday${missing ? ' <span class="dot" title="Not logged" aria-label="Not logged"></span>' : ""}</button>
+    </div>
+    <h2 data-current-habits-heading>${showingYesterday ? "Yesterday's habits" : "Today's habits"}</h2>
+    ${showingYesterday ? `<p class="habit-day-sub">${locked ? "Today’s tracker still points to this same date. Yesterday is read-only until the dates no longer overlap." : "Forgot to log before midnight? Fix yesterday here. Anything older stays as it is."} <b>${habitDayDateLabel(ds)}</b></p>` : ""}
+    <div class="card classic-habit-card" aria-label="${showingYesterday ? "Yesterday's habits" : "Today's habits"}" data-rendered-tracker-day="${window.anchor}">
+      ${CLASSIC_HABIT_STYLES}
+      <fieldset ${locked ? "disabled" : ""} style="border:0;padding:0;margin:0;min-width:0">
+        ${S.habits.map(h => habitRowHTML(h, day, ds)).join("")}
+        ${dayPhotoRow(ds)}
+      </fieldset>
+    </div>`;
+}
 // Preserve the date keys already used by stored histories. Refresh only the visible day.
 let dayPhotoBusy = 0;
 const activeDayPickers = new Set();
@@ -1111,17 +1140,17 @@ function refreshDayPrompt(allowAuto = false) {
   if (!section) return false;
   const oldPrompt = screen.querySelector("#arc-day-changed");
   const habitsHeading = screen.querySelector("[data-current-habits-heading]");
-  if (section.dataset.renderedTrackerDay === todayStr()) {
-    if (oldPrompt && habitsHeading) habitsHeading.textContent = "Today's habits";
+  if (section.dataset.renderedTrackerDay === habitDayWindow().anchor) {
+    if (oldPrompt && habitsHeading) habitsHeading.textContent = habitDayMode === "yesterday" ? "Yesterday's habits" : "Today's habits";
     oldPrompt?.remove();
     return false;
   }
-  if (allowAuto && !hasOtherHomeEdit() && !reviewDraftIds.some(id => document.getElementById(id)?.value)) {
+  if (allowAuto && habitDayMode === "today" && !hasOtherHomeEdit() && !reviewDraftIds.some(id => document.getElementById(id)?.value)) {
     renderHome({ passive: true });
     return true;
   }
   if (!oldPrompt) {
-    if (habitsHeading) habitsHeading.textContent = "Previous day's habits";
+    if (habitsHeading) habitsHeading.textContent = "Previously shown habits";
     const prompt = document.createElement("section");
     prompt.id = "arc-day-changed";
     prompt.className = "card";
@@ -1130,6 +1159,7 @@ function refreshDayPrompt(allowAuto = false) {
     prompt.querySelector("button").onclick = () => {
       if (!profileCurrent || !profileForeground) return;
       if (hasOtherHomeEdit(false)) { toast("Finish or close your edit before switching days."); return; }
+      habitDayMode = "today";
       const drafts = reviewDraftIds.map(id => [id, document.getElementById(id)?.value || ""]);
       renderHome({ passive: true });
       for (const [id, value] of drafts) { const field = document.getElementById(id); if (field) field.value = value; }
@@ -1140,7 +1170,7 @@ function refreshDayPrompt(allowAuto = false) {
   return true;
 }
 function guardStaleDayControl(event) {
-  if (!event.target.closest("[data-rendered-tracker-day], #chTake, #chSkip, #chTick, #chDrop")) return;
+  if (!event.target.closest("[data-rendered-tracker-day], [data-habit-day], #chTake, #chSkip, #chTick, #chDrop")) return;
   if (!refreshDayPrompt()) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -1160,12 +1190,12 @@ function renderHome({ passive = false } = {}) {
   setTabs("home");
   const c = coach();
   const ds = todayStr();
-  const day = S.log[ds] || {};
   const dl = dailyLine();
   const week = weekDates();
   screen.innerHTML = `
     <div class="daily-quote"><p class="q">\u201c${dl.text}\u201d</p><div class="by">${c.name} \u00b7 ${dl.arch ? arcOf().title : "your coach"}</div></div>
     ${rankCardHTML(c)}
+    <section id="arcHabitDay"></section>
     ${installHelpHTML()}
     <div class="stat-row">
       <div class="stat"><div class="num">${streakFlame()} ${streak()}</div><div class="lbl">Current streak</div></div>
@@ -1175,12 +1205,6 @@ function renderHome({ passive = false } = {}) {
     <div class="card"><div class="heat-cap">Last 30 days \u2014 brighter means more of what was due got done</div>
       <div class="heatgrid">${heatHTML(30)}</div></div>
     ${profileHTML()}
-    <h2 data-current-habits-heading>Today's habits</h2>
-    <div class="card classic-habit-card" aria-label="Today's habits" data-rendered-tracker-day="${ds}">
-      ${CLASSIC_HABIT_STYLES}
-      ${S.habits.map((h) => habitRowHTML(h, day, ds)).join("")}
-      ${dayPhotoRow(ds)}
-    </div>
     <div class="card" style="margin-top:16px">
       <div class="xp-row"><span><b>${S.xp} XP</b></span><span>${S.goal || ""}</span></div>
       <div class="xp-bar"><i style="width:${Math.min(100, S.xp % 200 / 2)}%"></i></div>
@@ -1211,48 +1235,7 @@ function renderHome({ passive = false } = {}) {
   if (!passive) scheduleSupportReminder();
   document.querySelectorAll("[data-recap]").forEach((b) => (b.onclick = () => showMonthRecap(b.dataset.recap)));
   if (!passive) maybeShowMonthRecap();
-  document.querySelectorAll(".classic-habit-toggle").forEach((el) => (el.onclick = () => {
-    const id = el.dataset.hab;
-    if (id === "h1") {
-      if (!el.classList.contains("done")) {
-        /* the non-negotiable only checks off with proof: a tap asks for the photo instead */
-        const picker = document.querySelector("[data-proof]");
-        if (picker) picker.click();
-        return;
-      }
-      delete S.log[ds].h1;
-      delete S.proofs[ds];
-      save(); renderHome(); return;
-    }
-    S.log[ds] = S.log[ds] || {};
-    S.log[ds][id] = !S.log[ds][id];
-    if (S.log[ds][id]) {
-      S.xp += 10;
-      pushCoachMsg(pick(c.complete));
-    }
-    save();
-    renderHome();
-  }));
-  document.querySelectorAll("[data-proof], [data-day-photos]").forEach(inp => {
-    inp.addEventListener("click", () => activeDayPickers.add(inp));
-    for (const type of ["cancel", "change"]) inp.addEventListener(type, () => activeDayPickers.delete(inp));
-  });
-  document.querySelectorAll("[data-proof]").forEach((inp) => (inp.onchange = () => {
-    if (inp.files && inp.files[0]) addProof(ds, inp.files[0]);
-  }));
-  const dayPicker = document.querySelector("[data-day-photos]");
-  if (dayPicker) dayPicker.onchange = () => {
-    const files = [...dayPicker.files];
-    dayPicker.value = "";
-    if (files.length) addDayPictures(ds, files, dayPicker);
-  };
-  document.querySelectorAll("[data-day-photo-remove]").forEach(btn => (btn.onclick = () => {
-    const photos = [...(S.dayPhotos?.[ds] || [])];
-    photos.splice(Number(btn.dataset.dayPhotoRemove), 1);
-    saveDayPictures(ds, photos);
-  }));
-  const proofRemove = document.querySelector("[data-proof-remove]");
-  if (proofRemove) proofRemove.onclick = () => { delete S.log[ds].h1; delete S.proofs[ds]; save(); renderHome(); };
+  drawHabitDay();
   document.getElementById("widgetbtn").onclick = () => openWidgetPreview("home");
   document.getElementById("texttoggle").onclick = () => flipTexts(renderHome);
   const chTake = document.getElementById("chTake");
@@ -1280,7 +1263,78 @@ function renderHome({ passive = false } = {}) {
   }));
   wireNotes(document);
 }
+function redrawAfterHabitEdit() {
+  if (!screen.querySelector("#arcHabitDay")) return;
+  const drafts = reviewDraftIds.map(id => [id, document.getElementById(id)?.value || ""]);
+  renderHome({ passive: true });
+  for (const [id, value] of drafts) { const field = document.getElementById(id); if (field) field.value = value; }
+}
+function saveHabitEdit(ds, id, checked, proofPhoto, isBackfill) {
+  if (!profileCurrent) return false;
+  const completedBefore = !!S.log[ds]?.[id];
+  const log = {...S.log, [ds]: {...S.log[ds]}};
+  if (checked) log[ds][id] = true; else delete log[ds][id];
+  const next = {...S, log};
+  if (id === "h1") {
+    next.proofs = {...S.proofs};
+    if (proofPhoto) next.proofs[ds] = proofPhoto;
+    else if (!checked) delete next.proofs[ds];
+  }
+  if (isBackfill) {
+    const seen = S.backfillAwards?.[ds] || {};
+    next.backfillAwards = {...S.backfillAwards, [ds]: {...seen, [id]: completedBefore || checked || !!seen[id]}};
+    if (checked && !completedBefore && !seen[id]) next.xp += id === "h1" ? 12 : 10;
+  } else if (checked && !completedBefore) next.xp += id === "h1" ? 12 : 10;
+  try { saveSetupState(next); return true; }
+  catch { toast("Couldn't save this change. Your previous entry was kept."); return false; }
+}
+function drawHabitDay() {
+  const window = habitDayWindow();
+  const ds = habitDayMode === "yesterday" ? window.yesterday : window.today;
+  const root = document.getElementById("arcHabitDay");
+  root.innerHTML = habitDayMarkup(window);
+  root.querySelectorAll("[data-habit-day]").forEach(button => (button.onclick = () => {
+    if (button.dataset.habitDay === habitDayMode || dayPhotoBusy || [...activeDayPickers].some(input => input.isConnected)) return;
+    habitDayMode = button.dataset.habitDay;
+    drawHabitDay();
+    root.querySelector("[aria-pressed=true]").focus({preventScroll:true});
+  }));
+  if (habitDayMode === "yesterday" && window.collision) return;
+  const backfill = habitDayMode === "yesterday";
+  root.querySelectorAll(".classic-habit-toggle").forEach(el => (el.onclick = () => {
+    const id = el.dataset.hab, done = el.classList.contains("done");
+    if (id === "h1" && !done) { root.querySelector("[data-proof]")?.click(); return; }
+    if (!saveHabitEdit(ds, id, !done, null, backfill)) return;
+    if (!done && !backfill) pushCoachMsg(pick(coach().complete));
+    redrawAfterHabitEdit();
+  }));
+  document.querySelectorAll("[data-proof], [data-day-photos]").forEach(inp => {
+    inp.addEventListener("click", () => activeDayPickers.add(inp));
+    for (const type of ["cancel", "change"]) inp.addEventListener(type, () => activeDayPickers.delete(inp));
+  });
+  document.querySelectorAll("[data-proof]").forEach((inp) => (inp.onchange = () => {
+    if (inp.files && inp.files[0]) addProof(ds, inp.files[0], window.anchor, backfill);
+  }));
+  const dayPicker = document.querySelector("[data-day-photos]");
+  if (dayPicker) dayPicker.onchange = () => {
+    const files = [...dayPicker.files];
+    dayPicker.value = "";
+    if (files.length) addDayPictures(ds, files, dayPicker, window.anchor);
+  };
+  document.querySelectorAll("[data-day-photo-remove]").forEach(btn => (btn.onclick = () => {
+    const photos = [...(S.dayPhotos?.[ds] || [])];
+    photos.splice(Number(btn.dataset.dayPhotoRemove), 1);
+    saveDayPictures(ds, photos);
+  }));
+  const proofRemove = document.querySelector("[data-proof-remove]");
+  if (proofRemove) proofRemove.onclick = () => { if (saveHabitEdit(ds, "h1", false, null, backfill)) redrawAfterHabitEdit(); };
+}
 const CLASSIC_HABIT_STYLES = `<style>
+#arcHabitDay .day-switch{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:4px;margin:0 0 10px;}
+#arcHabitDay .day-switch button{flex:1;appearance:none;border:none;background:none;border-radius:5px;padding:9px 8px;font-family:var(--font-display);font-weight:600;font-size:14px;color:var(--text-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;}
+#arcHabitDay .day-switch button.on{background:var(--accent-soft);color:var(--accent);}
+#arcHabitDay .day-switch .dot{width:7px;height:7px;border-radius:50%;background:var(--gold);display:inline-block;}
+#arcHabitDay .habit-day-sub{color:var(--text-dim);font-size:13.5px;margin:0 0 18px;max-width:56ch;}
 .classic-habit-card { padding:6px 18px 15px; }
 .classic-habit-card .classic-row { position:relative; border-bottom:1px solid var(--border); padding:10px 0; }
 .classic-habit-card .classic-habit-toggle { display:flex; align-items:center; gap:12px; width:100%; min-height:26px; padding:0; border:0; background:none; color:var(--text); text-align:left; cursor:pointer; font:600 15px var(--font-body); }
@@ -1319,7 +1373,7 @@ function dayPhotoRow(ds) {
   return `${add}${thumbs ? `<div class="classic-extra-photos">${thumbs}</div>` : ""}`;
 }
 /* proof photos are scaled down and kept on this device, one per day */
-function addProof(ds, file) {
+function addProof(ds, file, anchor, backfill) {
   const reader = new FileReader(), state = S;
   dayPhotoBusy++;
   const finish = () => dayPhotoBusy--;
@@ -1329,7 +1383,7 @@ function addProof(ds, file) {
     img.onerror = finish;
     img.onload = () => {
       try {
-        if (S !== state || !profileCurrent || ds !== todayStr()) {
+        if (S !== state || !profileCurrent || anchor !== habitDayWindow().anchor) {
           toast("The tracker day or session changed. Choose the photo again on the current day.");
           return;
         }
@@ -1337,12 +1391,9 @@ function addProof(ds, file) {
         const cv = document.createElement("canvas");
         cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
         cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-        S.proofs[ds] = cv.toDataURL("image/jpeg", 0.72);
-        S.log[ds] = S.log[ds] || {};
-        if (!S.log[ds].h1) { S.log[ds].h1 = true; S.xp += 12; } /* 10 for the habit + 2 for the proof */
-        save();
-        pushCoachMsg(pick(coach().complete));
-        renderHome();
+        if (!saveHabitEdit(ds, "h1", true, cv.toDataURL("image/jpeg", 0.72), backfill)) return;
+        if (!backfill) pushCoachMsg(pick(coach().complete));
+        redrawAfterHabitEdit();
       } finally { finish(); }
     };
     img.src = reader.result;
@@ -1359,7 +1410,7 @@ function saveDayPictures(ds, photos) {
     toast("Couldn't save the photos. Try fewer images or free some space.");
     return;
   }
-  if (!location.hash || location.hash === "#/home") renderHome();
+  if (!location.hash || location.hash === "#/home") redrawAfterHabitEdit();
 }
 function dayImage(file) {
   return new Promise((resolve, reject) => {
@@ -1380,7 +1431,7 @@ function dayImage(file) {
     img.src = url;
   });
 }
-async function addDayPictures(ds, files, picker) {
+async function addDayPictures(ds, files, picker, anchor) {
   const state = S;
   picker.disabled = true;
   dayPhotoBusy++;
@@ -1391,7 +1442,7 @@ async function addDayPictures(ds, files, picker) {
   }
   picker.disabled = false;
   dayPhotoBusy--;
-  if (S !== state || !profileCurrent || ds !== todayStr()) {
+  if (S !== state || !profileCurrent || anchor !== habitDayWindow().anchor) {
     toast("The tracker day or session changed. Choose the photos again on the current day.");
     return;
   }
@@ -2815,6 +2866,7 @@ function invalidateProfile() {
   privateThread.talk = [];
   privateThread.progress = [];
   S = fresh();
+  habitDayMode = "today";
   ob = newOnboarding();
 }
 async function recheckProfile() {
