@@ -573,7 +573,7 @@ function renderOnboarding() {
     document.getElementById("headerBadge").textContent = "Last step";
     const installed = homeScreenInstalled();
     screen.innerHTML = `${dots}
-      <h1>Last step: add Arc Tracker to your Home Screen</h1>
+      <h1>${installed ? "Last step: you’re already set" : "Last step: add Arc Tracker to your Home Screen"}</h1>
       <p class="sub">${installed ? "You're already using the Home Screen app. Keep using this same copy for the progress you save here." : "Installing is optional. You can continue now and find these instructions later in Setup → Home Screen. On iPhone and iPad, finish setup in the copy you want to use for tracking."}</p>
       ${installed ? "" : homeScreenLearnHTML(true)}
       <button class="btn" id="finishSetup">Continue to my tracker</button>
