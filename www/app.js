@@ -1044,11 +1044,30 @@ function profileHTML() {
       <div class="trait-bar" style="--hue:${a.hue}"><i style="width:${Math.round(r.frac * 100)}%"></i></div>
       <div class="trait-sub"><span>From ${r.from}</span>${r.gained > 0 ? `<span class="up">+${r.gained} this week</span>` : "<span>No change this week</span>"}</div></div>`).join("")}</div>`;
 }
+function iosHomeScreenSteps() {
+  return `<ol><li>Open this page in Safari and tap <b>Share</b>. If Share isn't visible, tap <b>More</b>, then <b>Share</b>.</li><li>Tap <b>Add to Home Screen</b>. If it isn't listed, scroll down and tap <b>Edit Actions</b>.</li><li>Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</li></ol>
+    <p class="gal-sub"><a href="https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios" target="_blank" rel="noopener noreferrer">Apple's iPhone instructions</a></p>`;
+}
+function androidHomeScreenSteps() {
+  return `<ol><li>Open Arc Tracker in Chrome and tap the <b>More</b> menu.</li><li>Choose <b>Install and create shortcut</b> or <b>Add to Home screen</b>, depending on your Chrome version.</li><li>Tap <b>Install</b> if offered, or <b>Create shortcut</b> for an icon that opens Chrome. Follow the prompts.</li></ol>
+    <p class="gal-sub"><a href="https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&amp;hl=en" target="_blank" rel="noopener noreferrer">Google's Android instructions</a></p>`;
+}
 function installHelpHTML() {
   if (!iosNeedsInstall()) return "";
-  return `<details class="card install-help"><summary>Add Arc Tracker to your Home Screen</summary>
-    <ol><li>Open this page in Safari and tap <b>Share</b>. If Share isn't visible, tap <b>More</b>, then <b>Share</b>.</li><li>Scroll down and tap <b>Add to Home Screen</b>. If it's missing, use <b>Edit Actions</b> to add it.</li><li>Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</li><li>Open Arc Tracker from its new icon. To turn on notifications, go to <b>Setup → Reminders</b>.</li></ol>
-    <p class="gal-sub"><a href="https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios" target="_blank" rel="noopener noreferrer">Apple's iPhone instructions</a></p></details>`;
+  return `<details class="card install-help"><summary>Add Arc Tracker to your Home Screen</summary>${iosHomeScreenSteps()}
+    <p class="gal-sub">This adds an app icon, not a widget. Older tracker progress stays where it was saved; it doesn't copy from Safari to the icon.</p></details>`;
+}
+function setupHomeScreenHTML() {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(navigator.userAgent);
+  const installed = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  return `<p><b>App icon:</b> Opens Arc Tracker from your Home Screen. It doesn't display your quote or progress at a glance.</p>
+    ${installed ? '<p>You already have Arc Tracker open from an app icon. Keep using this same icon for the progress saved there.</p>' : ''}
+    ${ios || !android ? `<details class="card install-help"${ios && !installed ? ' open' : ''}><summary>iPhone and iPad: add an app icon</summary>${iosHomeScreenSteps()}
+      <p class="gal-sub">Progress saved in Safari doesn't copy to the new icon. To see existing progress, return to the Safari profile or Home Screen icon where you saved it. Don't remove an existing icon to try these steps.</p></details>` : ''}
+    ${android || !ios ? `<details class="card install-help"${android && !installed ? ' open' : ''}><summary>Android: add an app icon</summary>${androidHomeScreenSteps()}</details>` : ''}
+    <p><b>Widget:</b> The web app can't add an at-a-glance widget. This preview only shows the design inside Arc Tracker.</p>
+    <button type="button" class="btn ghost" id="setupWidgetPreview">Open widget preview</button>`;
 }
 function renderHome() {
   setTabs("home");
@@ -1088,7 +1107,7 @@ function renderHome() {
         </div>`).join("")}</div>
     </div>
     ${challengeCardHTML()}
-    <button class="btn ghost" id="widgetbtn">Preview home-screen widget</button>
+    <button class="btn ghost" id="widgetbtn">Preview widget design</button>
     <div class="card">
       <div class="set-row">
         <div class="txt">Coach check-ins
@@ -1142,7 +1161,7 @@ function renderHome() {
   }));
   const proofRemove = document.querySelector("[data-proof-remove]");
   if (proofRemove) proofRemove.onclick = () => { delete S.log[ds].h1; delete S.proofs[ds]; save(); renderHome(); };
-  document.getElementById("widgetbtn").onclick = () => go("widget");
+  document.getElementById("widgetbtn").onclick = () => openWidgetPreview("home");
   document.getElementById("texttoggle").onclick = () => flipTexts(renderHome);
   const chTake = document.getElementById("chTake");
   if (chTake) chTake.onclick = () => takeChallenge();
@@ -2065,7 +2084,7 @@ function openAppTour() {
 const setupOpen = new Set(); /* which folded Setup groups are open, kept across redraws */
 function renderSetup() {
   setTabs("setup");
-  const setupIcons = {start:'📖',reminders:'🔔',newarc:'🔁',more:'⚙️'};
+  const setupIcons = {start:'📖',reminders:'🔔',newarc:'🔁',homescreen:'📱',more:'⚙️'};
   const group = (key, title, hint, body) =>
     `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon arc-emoji" data-icon="${key}" aria-hidden="true">${setupIcons[key]}</span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
   const more = (title, body) => `<details class="guide-more"><summary>${title}</summary><p>${body}</p></details>`;
@@ -2073,7 +2092,7 @@ function renderSetup() {
     <h1>Setup</h1>
     <div class="sub">Everything about your arc, in one place.</div>
     <button class="btn ghost setup-tour-entry" type="button" id="setupTourBtn">Take a tour</button>
-    ${installHelpHTML()}
+    ${group("homescreen", "Home Screen", "Add an app icon or preview the widget design", setupHomeScreenHTML())}
     <h2>Your habits</h2>
     <p class="gal-sub">Your non-negotiable is the one thing you do every day, no matter what. The rest run on the schedule you set here.</p>
     <div id="habitCards">
@@ -2118,6 +2137,7 @@ function renderSetup() {
   document.querySelectorAll("#screen details.set-group").forEach((d) =>
     d.addEventListener("toggle", () => { d.open ? setupOpen.add(d.dataset.group) : setupOpen.delete(d.dataset.group); }));
   document.getElementById("setupTourBtn").onclick = openAppTour;
+  document.getElementById("setupWidgetPreview").onclick = () => { setupOpen.add("homescreen"); openWidgetPreview("setup"); };
   wireSetupReminders();
   renderCustomReminders();
   refreshImportBox();
@@ -2470,14 +2490,16 @@ function coachReply(text) {
 }
 
 /* ----- widget preview ----- */
+let widgetBack = "home";
+function openWidgetPreview(from) { widgetBack = from; go("widget"); }
 function renderWidget() {
-  setTabs("home");
+  setTabs(widgetBack);
   const c = coach();
   const line = S.coachFace === "female" ? dailyLine().text : c.daily[dayOfYear() % c.daily.length];
   const week = weekDates();
   screen.innerHTML = `
-    <h1>Home-screen widget</h1>
-    <p class="sub">This is the mock-up of the real iPhone widget: your coach's daily line plus your week at a glance, so he's in front of you without opening the app.</p>
+    <h1>Widget preview</h1>
+    <p class="sub">This design shows a coach quote and week at a glance. It is a preview inside Arc Tracker, not a widget you can add from the web app.</p>
     <div class="phone-frame">
       <div class="widget-mock">
         <div class="w-head">
@@ -2491,9 +2513,9 @@ function renderWidget() {
           </div>`).join("")}</div>
       </div>
     </div>
-    <p class="note">A real widget needs the native iOS build - this shows the look and the info it carries.</p>
-    <button class="btn ghost" id="back">Back to home</button>`;
-  document.getElementById("back").onclick = () => go("home");
+    <p class="note">For quick access, add the app icon from Setup → Home Screen. The icon opens the app and does not show this preview.</p>
+    <button class="btn ghost" id="back">${widgetBack === "setup" ? "Back to Setup" : "Back to Progress"}</button>`;
+  document.getElementById("back").onclick = () => go(widgetBack);
 }
 
 /* ---------------- router ---------------- */
