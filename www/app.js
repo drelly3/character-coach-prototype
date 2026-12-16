@@ -511,8 +511,8 @@ function moveOnboarding(step) {
 function renderOnboarding() {
   setHeader();
   tabbar.classList.add("hidden");
-  const step = ob.step === 0 ? 0 : ob.step === 3 ? 2 : 1;
-  const dots = `<div class="step-dots" aria-hidden="true">${[0,1,2].map((i) => `<i class="${step >= i ? "on" : ""}"></i>`).join("")}</div>`;
+  const step = ob.step === 0 ? 0 : ob.step === 4 ? 3 : ob.step === 3 ? 2 : 1;
+  const dots = `<div class="step-dots" aria-hidden="true">${[0,1,2,3].map((i) => `<i class="${step >= i ? "on" : ""}"></i>`).join("")}</div>`;
   if (ob.step === 0) {
     screen.innerHTML = `${dots}
       <h1>Pick your coach</h1>
@@ -546,7 +546,7 @@ function renderOnboarding() {
         <div class="chip-row" id="customTag">${Object.keys(TAGS).map((t) => `<button class="chip tag-chip ${(ob.customTag || "gym") === t ? "sel" : ""}" data-t="${t}" type="button"><span class="tag-dot" style="background:${TAGS[t].color}"></span>${TAGS[t].label}</button>`).join("")}</div>
         <button class="btn ghost" id="addCustom" type="button" ${ob.habits.length < 3 ? "" : "disabled"}>Add habit</button>
       </div>
-      <button class="btn" id="next" ${ob.habits.length ? "" : "disabled"}>Start my arc (${ob.habits.length}/3)</button>`;
+      <button class="btn" id="next" ${ob.habits.length ? "" : "disabled"}>Continue (${ob.habits.length}/3 habits)</button>`;
     document.getElementById("backToArchetypes").onclick = () => moveOnboarding(2);
     document.getElementById("customName").oninput = (e) => { ob.customName = e.target.value; };
     document.querySelectorAll("#habits .chip").forEach((c) => (c.onclick = () => {
@@ -566,6 +566,20 @@ function renderOnboarding() {
       }
     };
     document.getElementById("next").onclick = () => {
+      if (!profileCurrent || S.onboarded || !ob.coachFace || !Object.hasOwn(ARCHETYPES, ob.archetype) || !ob.habits.length) return;
+      moveOnboarding(4);
+    };
+  } else if (ob.step === 4) {
+    document.getElementById("headerBadge").textContent = "Last step";
+    const installed = homeScreenInstalled();
+    screen.innerHTML = `${dots}
+      <h1>Last step: add Arc Tracker to your Home Screen</h1>
+      <p class="sub">${installed ? "You're already using the Home Screen app. Keep using this same copy for the progress you save here." : "Installing is optional. You can continue now and find these instructions later in Setup → Home Screen. On iPhone and iPad, finish setup in the copy you want to use for tracking."}</p>
+      ${installed ? "" : homeScreenLearnHTML(true)}
+      <button class="btn" id="finishSetup">Continue to my tracker</button>
+      <button class="btn ghost" id="backToHabits" type="button">Back to habits</button>`;
+    document.getElementById("backToHabits").onclick = () => moveOnboarding(3);
+    document.getElementById("finishSetup").onclick = () => {
       if (!profileCurrent || S.onboarded || !ob.coachFace || !Object.hasOwn(ARCHETYPES, ob.archetype) || !ob.habits.length) return;
       S.coachFace = ob.coachFace;
       S.archetype = ob.archetype;
@@ -1059,17 +1073,26 @@ function androidHomeScreenSteps() {
 function installHelpHTML() {
   if (!iosNeedsInstall()) return "";
   return `<details class="card install-help"><summary>Add Arc Tracker to your Home Screen</summary>${iosHomeScreenSteps()}
-    <p class="gal-sub">This adds an app icon, not a widget. Older tracker progress stays where it was saved; it doesn't copy from Safari to the icon.</p></details>`;
+    <p class="gal-sub">This adds Arc Tracker as an app on your Home Screen, not a widget. Older tracker progress stays where it was saved; it doesn't copy from Safari to the Home Screen app.</p></details>`;
+}
+function deviceFlags() {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return { ios, android: /Android/i.test(navigator.userAgent) };
+}
+function homeScreenLearnHTML(openForDevice) {
+  const { ios, android } = deviceFlags();
+  return `${ios || !android ? `<details class="card install-help"${openForDevice && ios ? " open" : ""}><summary>iPhone and iPad</summary>${iosHomeScreenSteps()}
+      <p class="gal-sub">Progress saved in Safari doesn't copy to the Home Screen app. To see existing progress, return to the Safari profile or Home Screen app where you saved it. Don't remove an existing icon to try these steps.</p></details>` : ""}
+    ${android || !ios ? `<details class="card install-help"${openForDevice && android ? " open" : ""}><summary>Android</summary>${androidHomeScreenSteps()}</details>` : ""}`;
+}
+function homeScreenInstalled() {
+  return !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 }
 function setupHomeScreenHTML() {
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const android = /Android/i.test(navigator.userAgent);
-  const installed = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  return `<p><b>App icon:</b> Opens Arc Tracker from your Home Screen. It doesn't display your quote or progress at a glance.</p>
-    ${installed ? '<p>You already have Arc Tracker open from an app icon. Keep using this same icon for the progress saved there.</p>' : ''}
-    ${ios || !android ? `<details class="card install-help"${ios && !installed ? ' open' : ''}><summary>iPhone and iPad: add an app icon</summary>${iosHomeScreenSteps()}
-      <p class="gal-sub">Progress saved in Safari doesn't copy to the new icon. To see existing progress, return to the Safari profile or Home Screen icon where you saved it. Don't remove an existing icon to try these steps.</p></details>` : ''}
-    ${android || !ios ? `<details class="card install-help"${android && !installed ? ' open' : ''}><summary>Android: add an app icon</summary>${androidHomeScreenSteps()}</details>` : ''}
+  const installed = homeScreenInstalled();
+  return `<p>Tap a platform below to learn how to add Arc Tracker as an app to your Home Screen. It opens like an app; it doesn't show your quote or progress at a glance.</p>
+    ${installed ? "<p>You already opened Arc Tracker from a Home Screen app. Keep using this same app for the progress saved here.</p>" : ""}
+    ${homeScreenLearnHTML(!installed)}
     <p><b>Widget:</b> The web app can't add an at-a-glance widget. This preview only shows the design inside Arc Tracker.</p>
     <button type="button" class="btn ghost" id="setupWidgetPreview">Open widget preview</button>`;
 }
@@ -2089,7 +2112,7 @@ function openAppTour() {
 const setupOpen = new Set(); /* which folded Setup groups are open, kept across redraws */
 function renderSetup() {
   setTabs("setup");
-  const setupIcons = {start:'📖',reminders:'🔔',newarc:'🔁',homescreen:'📱',more:'⚙️'};
+  const setupIcons = {start:'📖',reminders:'🔔',newarc:'🔁',homescreen:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/></svg>',more:'⚙️'};
   const group = (key, title, hint, body) =>
     `<details class="set-group" data-group="${key}"${setupOpen.has(key) ? " open" : ""}><summary><span class="sg-icon arc-emoji" data-icon="${key}" aria-hidden="true">${setupIcons[key]}</span><span class="sg-title">${title}<small>${hint}</small></span></summary><div class="sg-body">${body}</div></details>`;
   const more = (title, body) => `<details class="guide-more"><summary>${title}</summary><p>${body}</p></details>`;
@@ -2097,7 +2120,7 @@ function renderSetup() {
     <h1>Setup</h1>
     <div class="sub">Everything about your arc, in one place.</div>
     <button class="btn ghost setup-tour-entry" type="button" id="setupTourBtn">Take a tour</button>
-    ${group("homescreen", "Home Screen", "Add an app icon or preview the widget design", setupHomeScreenHTML())}
+    ${group("homescreen", "Home Screen", "Click to learn how to add Arc Tracker as an app to your Home Screen", setupHomeScreenHTML())}
     <h2>Your habits</h2>
     <p class="gal-sub">Your non-negotiable is the one thing you do every day, no matter what. The rest run on the schedule you set here.</p>
     <div id="habitCards">
