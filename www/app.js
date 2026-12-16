@@ -1122,6 +1122,7 @@ function habitDayMarkup(window) {
       <fieldset ${locked ? "disabled" : ""} style="border:0;padding:0;margin:0;min-width:0">
         ${S.habits.map(h => habitRowHTML(h, day, ds)).join("")}
         ${dayPhotoRow(ds)}
+        ${PROFILE_REQUIRED && PROFILE_VALID ? `<section aria-label="Extra day videos"><h3 style="margin-top:14px">Extra day videos</h3>${extraClipsMarkup()}</section>` : ""}
       </fieldset>
     </div>`;
 }
@@ -1288,11 +1289,104 @@ function saveHabitEdit(ds, id, checked, proofPhoto, isBackfill) {
   try { saveSetupState(next); return true; }
   catch { toast("Couldn't save this change. Your previous entry was kept."); return false; }
 }
+// Local-only attachment. Existing photo proof, check-off and XP remain authoritative.
+let proofClips, clipOpen;
+const displayedClips = new Map();
+function clearClipView() {
+  for (const [player,url] of displayedClips) {
+    proofClips?.releaseURL(url);
+    player.removeAttribute('src'); player.hidden = true; player.load();
+  }
+  displayedClips.clear();
+}
+function openProofClips() {
+  clipOpen ||= import('./local-proof-video.mjs').then(m => m.openLocalVideoStore('arc-tracker-day-video-v2')).then(db => { proofClips = db; return db; });
+  return clipOpen;
+}
+function checkClipPlayback(file) {
+  if (!/^video\/(mp4|quicktime|webm)$/.test(file.type) || !file.size || file.size > 50_000_000) return Promise.reject(Error());
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), probe = document.createElement('video');
+    const timer = setTimeout(() => finish(false), 6000);
+    function finish(ok) {
+      clearTimeout(timer); probe.onloadedmetadata = probe.onerror = null;
+      probe.removeAttribute('src'); probe.load(); URL.revokeObjectURL(url);
+      if (ok) resolve(); else reject(Error());
+    }
+    probe.onloadedmetadata = () => finish(probe.videoWidth > 0 && Number.isFinite(probe.duration) && probe.duration > 0);
+    probe.onerror = () => finish(false);
+    probe.preload = 'metadata'; probe.src = url;
+  });
+}
+async function renderDayClips(ds, anchor, root, blocked) {
+  const mounts=[...root.querySelectorAll('[data-arc-clip]')];
+  let firstEmpty = false;
+  for (const mount of mounts) {
+    const available = await renderClip(ds, anchor, mount, blocked);
+    if (mount.dataset.arcClip.startsWith('extra-') && available === false) {
+      mount.hidden = blocked || firstEmpty;
+      firstEmpty = true;
+    }
+  }
+}
+async function renderClip(ds, anchor, mount, blocked) {
+  if (!mount || !PROFILE_REQUIRED || !PROFILE_VALID || !profileCurrent || !profileForeground) return;
+  mount.hidden = false;
+  const slot = mount.dataset.arcClip;
+  const isExtra = slot.startsWith('extra-');
+  const todayWindow = () => habitDayWindow().anchor === anchor;
+  const stillHere = () => mount.isConnected && profileCurrent && profileForeground && !document.hidden && todayWindow();
+  const message = mount.querySelector('[role=status]');
+  const picker = mount.querySelector('input');
+  const remove = mount.querySelector('button');
+  const player = mount.querySelector('video');
+  try {
+    const db = await openProofClips();
+    if (!stillHere()) return;
+    db.setVerifiedProfile(PROFILE);
+    const url = await db.clipURL(ds, slot);
+    if (!stillHere()) { if (url) db.releaseURL(url); return; }
+    const priorURL = displayedClips.get(player);
+    if (priorURL) db.releaseURL(priorURL);
+    displayedClips.delete(player);
+    if (url) displayedClips.set(player,url);
+    if (url) { player.src = url; player.hidden = false; }
+    remove.hidden = !url || blocked;
+    picker.disabled = blocked;
+    mount.querySelector("[data-arc-clip-label]").textContent = url ? (isExtra ? "Replace extra video" : "Replace habit video") : (isExtra ? "Add extra video" : "Add habit video");
+    message.textContent = blocked ? 'Read-only while these tracker dates overlap.' : url ? 'Video saved on this device only.' : 'Add a video of up to 50 MB. It stays on this device and does not change your check-off or XP.';
+    picker.onclick = () => activeDayPickers.add(picker);
+    picker.oncancel = () => activeDayPickers.delete(picker);
+    const mutate = async (file, erase = false) => {
+      if (!stillHere() || blocked || dayPhotoBusy) { if (mount.isConnected && !blocked) message.textContent = 'The tracker changed while the picker was open. Choose the video again.'; return; }
+      const state = S;
+      dayPhotoBusy++;
+      picker.disabled = remove.disabled = true;
+      try {
+        if (!erase) await checkClipPlayback(file);
+        const response = await fetch(PROFILE_SESSION_URL, {cache:'no-store', credentials:'same-origin'});
+        if (!response.ok || (await response.json()).profile !== PROFILE || !stillHere() || S !== state) throw Error();
+        const guard = () => stillHere() && S === state;
+        if (erase) await db.removeClip(ds, slot, guard);
+        else await db.saveClip(ds, slot, file, guard);
+        if (stillHere()) redrawAfterHabitEdit();
+      } catch (error) {
+        if (mount.isConnected && profileCurrent && profileForeground) message.textContent = error?.message === "limit" ? "This profile reached 200 MB of saved video. Remove a clip or choose a smaller file." : "Couldn't save the change. Your previous video and photo were kept. Choose a playable MP4, MOV or WebM up to 50 MB and try again.";
+      } finally { dayPhotoBusy--; picker.disabled = remove.disabled = false; }
+    };
+    picker.onchange = () => { activeDayPickers.delete(picker); const file = picker.files?.[0]; picker.value = ''; if (file) void mutate(file); };
+    remove.onclick = () => { if (confirm('Remove this saved video? Your photo and tracker progress stay as they are.')) void mutate(null, true); };
+    player.onerror = () => { if (player.getAttribute('src')) message.textContent = 'Saved here, but this device cannot play that format. Try a playable MP4.'; };
+    return !!url;
+  } catch { if (stillHere()) message.textContent = 'Video storage is unavailable. Your tracker and photos are unchanged.'; return false; }
+}
 function drawHabitDay() {
   const window = habitDayWindow();
   const ds = habitDayMode === "yesterday" ? window.yesterday : window.today;
   const root = document.getElementById("arcHabitDay");
+  clearClipView();
   root.innerHTML = habitDayMarkup(window);
+  void renderDayClips(ds, window.anchor, root, habitDayMode === "yesterday" && window.collision);
   root.querySelectorAll("[data-habit-day]").forEach(button => (button.onclick = () => {
     if (button.dataset.habitDay === habitDayMode || dayPhotoBusy || [...activeDayPickers].some(input => input.isConnected)) return;
     habitDayMode = button.dataset.habitDay;
@@ -1362,7 +1456,14 @@ function habitRowHTML(h, day, ds) {
   const controls = !required ? "" : proof
     ? `<div class="proof-row classic-proof"><img class="proof-thumb" src="${escapeHtml(proof)}" alt="Your proof"><span class="proof-ok">Proof +2 XP</span><label class="proof-link">Replace${proofPicker}</label><button type="button" class="proof-link" data-proof-remove>Remove</button></div>`
     : `<div class="proof-row classic-proof"><label class="proof-add">+ Add proof to check it off <span>(+2 XP)</span>${proofPicker}</label></div>`;
-  return `<div class="classic-row"><button type="button" class="classic-habit-toggle ${required ? "nonneg" : ""} ${done ? "done" : ""}" data-hab="${escapeHtml(h.id)}" role="checkbox" aria-checked="${done}"><span class="classic-box" aria-hidden="true">&#10003;</span><span>${escapeHtml(title)}</span></button>${controls}</div>`;
+  const video = /^[A-Za-z0-9_-]{1,55}$/.test(h.id) ? clipMarkup(`habit-${h.id}`, title) : "";
+  return `<div class="classic-row"><button type="button" class="classic-habit-toggle ${required ? "nonneg" : ""} ${done ? "done" : ""}" data-hab="${escapeHtml(h.id)}" role="checkbox" aria-checked="${done}"><span class="classic-box" aria-hidden="true">&#10003;</span><span>${escapeHtml(title)}</span></button>${controls}${video}</div>`;
+}
+function clipMarkup(slot,title) {
+  return `<div class="classic-proof" data-arc-clip="${escapeHtml(slot)}" hidden><label class="btn ghost" style="display:inline-flex;align-items:center;min-height:40px;position:relative"><span data-arc-clip-label>Add video</span><input class="classic-picker" type="file" accept="video/mp4,video/quicktime,video/webm" aria-label="${escapeHtml(title)} video" disabled></label><p class="gal-sub" role="status">Opening video storage…</p><video data-arc-clip-player controls playsinline preload="metadata" hidden style="max-width:100%;max-height:180px"></video><button type="button" class="proof-link" hidden>Remove video</button></div>`;
+}
+function extraClipsMarkup(){
+  return Array.from({length:6},(_,i)=>clipMarkup(`extra-${i+1}`,`Extra day ${i+1}`)).join('');
 }
 function dayPhotoRow(ds) {
   const photos = S.dayPhotos?.[ds] || [];
@@ -2033,12 +2134,68 @@ function openNewArc() {
   draw(); dialog.showModal();
 }
 function saveSetupState(next) { if (!profileCurrent) return; localStorage.setItem(KEY, JSON.stringify(next)); S = next; }
+function mountVideoManager() {
+  const button = document.getElementById('manageSavedVideos');
+  if (!button || !PROFILE_REQUIRED || !PROFILE_VALID) return;
+  button.onclick = async () => {
+    const list = document.getElementById('savedVideoList');
+    if (!list) return;
+    const here = () => list.isConnected && profileCurrent && profileForeground && !document.hidden;
+    list.textContent = 'Reading saved videos…';
+    try {
+      const db = await openProofClips();
+      if (!here()) return;
+      db.setVerifiedProfile(PROFILE);
+      const entries = await db.listClips();
+      if (!here()) return;
+      list.textContent = entries.length ? '' : 'No videos saved on this device.';
+      for (const {day,slot,size} of entries) {
+        const row = document.createElement('div'); row.className='setup-box';
+        const name = slot.startsWith('habit-') ? habById(slot.slice(6))?.name || 'Habit video' : `Extra video ${slot.slice(6)}`;
+        const label=document.createElement('p');label.textContent=`${day} · ${name} · ${Math.max(1,Math.round(size/1024))} KB`;
+        const open=document.createElement('button');open.type='button';open.className='btn ghost';open.textContent='Load video';
+        const player=document.createElement('video');player.controls=true;player.playsInline=true;player.preload='metadata';player.hidden=true;player.style.maxWidth='100%';
+        open.onclick = async () => {
+          if (!here()) return;
+          try { const url=await db.clipURL(day,slot); if (!here()||!url){if(url)db.releaseURL(url);return;} const prior=displayedClips.get(player);if(prior)db.releaseURL(prior);displayedClips.set(player,url);player.src=url;player.hidden=false; }
+          catch { if(here()) label.textContent='Could not open this video.'; }
+        };
+        const erase=document.createElement('button');erase.type='button';erase.className='btn ghost';erase.textContent='Remove saved video';
+        erase.onclick = async () => {
+          if(!here()||!confirm('Remove this saved video from this device?'))return;
+          try{
+            const response=await fetch(PROFILE_SESSION_URL,{cache:'no-store',credentials:'same-origin'});
+            if(!response.ok||(await response.json()).profile!==PROFILE||!here())throw Error();
+            await db.removeClip(day,slot,here);
+            const prior=displayedClips.get(player);if(prior)db.releaseURL(prior);displayedClips.delete(player);row.remove();
+            if(!list.childElementCount)list.textContent='No videos saved on this device.';
+          }catch{if(here())label.textContent='Could not remove this video. Try again.';}
+        };
+        row.append(label,open,erase,player);list.append(row);
+      }
+    } catch { if(here())list.textContent='Could not open video storage.'; }
+  };
+}
 function askErase() {
   const dialog = document.getElementById('setupDialog');
   dialog.setAttribute('aria-labelledby','wipeTitle');
   dialog.innerHTML = `<h2 id="wipeTitle">Erase everything?</h2><p>This clears your tracker data on this device and takes you back to the beginning. It can't be undone.</p><button class="btn ghost" type="button" id="wipeCancel" autofocus>Cancel</button><button class="btn ghost danger" type="button" id="wipeConfirm">Erase everything and start over</button>`;
   dialog.querySelector('#wipeCancel').onclick = () => dialog.close();
-  dialog.querySelector('#wipeConfirm').onclick = () => {
+  dialog.querySelector('#wipeConfirm').onclick = async event => {
+    if (PROFILE_REQUIRED && PROFILE_VALID) {
+      event.target.disabled = dialog.querySelector('#wipeCancel').disabled = true;
+      try {
+        const db = await openProofClips();
+        const response = await fetch(PROFILE_SESSION_URL, {cache:'no-store', credentials:'same-origin'});
+        const guard = () => profileCurrent && profileForeground && !document.hidden && dialog.open;
+        if (!response.ok || (await response.json()).profile !== PROFILE || !guard()) throw Error();
+        db.setVerifiedProfile(PROFILE);
+        await db.eraseProfile(guard);
+      } catch {
+        if (dialog.open) { event.target.disabled = dialog.querySelector('#wipeCancel').disabled = false; toast('Could not clear saved videos. Tracker progress was not erased.'); }
+        return;
+      }
+    }
     writePrivateContext(false);
     saveSetupState(fresh()); ob = newOnboarding();
     importState=null; editingReminder=null; setupOpen.clear(); clearTimeout(showBanner._t); document.getElementById('notif-banner').classList.add('hidden');
@@ -2286,6 +2443,7 @@ function renderSetup() {
       <h2>Bring over past progress</h2>
       <p>Coming from another habit tracker? Imported days count toward your streak, full clears and rank.</p>
       <div class="setup-box" id="impBox"></div>
+      ${PROFILE_REQUIRED && PROFILE_VALID ? '<h2>Saved videos</h2><p>Videos stay in this tracker copy, with no backup or sharing. Manage clips from older days or remove them to free space.</p><button type="button" class="btn ghost" id="manageSavedVideos">Manage saved videos</button><div id="savedVideoList" aria-live="polite"></div>' : ''}
       <h2>Erase everything</h2>
       <div class="setup-box"><p>Clears your local log, habits, character, goals, notes and proof on this device. To keep your habits and go back to Week 1, use Start a new arc instead.</p>
       <button type="button" class="btn ghost danger" id="wipeBtn">Erase everything</button></div>`)}
@@ -2301,6 +2459,7 @@ function renderSetup() {
   refreshImportBox();
   document.getElementById("newArcBtn").onclick = openNewArc;
   document.getElementById("wipeBtn").onclick = askErase;
+  mountVideoManager();
   wireSchedFields(document.getElementById("habitCards"));
   document.getElementById("saveHabits").onclick = () => {
     const next = [];
@@ -2711,6 +2870,7 @@ function offerOwnerRecovery() {
   };
 }
 function route() {
+  clearClipView();
   if (!profileCurrent) return;
   const r = (location.hash || "#/home").replace("#/", "");
   if (!(params.get("demo") && !ACCESS.serverGated) && !hasAccess()) return renderGate();
@@ -2854,6 +3014,7 @@ document.addEventListener("click", (e) => {
 });
 function setProfileCovered(covered) {
   profileForeground = !covered;
+  if (covered) { clearClipView(); proofClips?.setVerifiedProfile(null); }
   // visibility also covers dialogs and overlays attached directly to body.
   document.documentElement.style.visibility = covered ? "hidden" : "";
 }
@@ -2933,7 +3094,7 @@ if (profileCurrent) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && PROFILE_REQUIRED) setProfileCovered(true);
     else if (!document.hidden) {
-      if (PROFILE_REQUIRED) recheckProfile().then(ok => { if (ok) checkTrackerForeground(); });
+      if (PROFILE_REQUIRED) recheckProfile().then(ok => { if (ok) { checkTrackerForeground(); const root = screen.querySelector("#arcHabitDay"); if (root && !dayPhotoBusy && ![...activeDayPickers].some(p => p.isConnected) && root.querySelector("[data-arc-clip]")) { const w = habitDayWindow(); if (root.querySelector("[data-rendered-tracker-day]")?.dataset.renderedTrackerDay === w.anchor) void renderDayClips(habitDayMode === "yesterday" ? w.yesterday : w.today, w.anchor, root, habitDayMode === "yesterday" && w.collision); }} });
       else checkTrackerForeground();
     }
   });
