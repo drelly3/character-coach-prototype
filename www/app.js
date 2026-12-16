@@ -1096,7 +1096,67 @@ function setupHomeScreenHTML() {
     <p><b>Widget:</b> The web app can't add an at-a-glance widget. This preview only shows the design inside Arc Tracker.</p>
     <button type="button" class="btn ghost" id="setupWidgetPreview">Open widget preview</button>`;
 }
-function renderHome() {
+// Preserve the date keys already used by stored histories. Refresh only the visible day.
+let dayPhotoBusy = 0;
+const activeDayPickers = new Set();
+const reviewDraftIds = ["wr_went", "wr_advice", "wr_adjust"];
+function hasOtherHomeEdit(includeNativePicker = true) {
+  return dayPhotoBusy > 0 || (includeNativePicker && [...activeDayPickers].some(input => input.isConnected)) ||
+    !!document.querySelector("dialog[open], [role=dialog], #nfForm:not([hidden])") ||
+    !!document.activeElement?.matches("textarea, input, select, [contenteditable=true]");
+}
+function refreshDayPrompt(allowAuto = false) {
+  if (!profileCurrent || !profileForeground || document.hidden) return false;
+  const section = screen.querySelector("[data-rendered-tracker-day]");
+  if (!section) return false;
+  const oldPrompt = screen.querySelector("#arc-day-changed");
+  const habitsHeading = screen.querySelector("[data-current-habits-heading]");
+  if (section.dataset.renderedTrackerDay === todayStr()) {
+    if (oldPrompt && habitsHeading) habitsHeading.textContent = "Today's habits";
+    oldPrompt?.remove();
+    return false;
+  }
+  if (allowAuto && !hasOtherHomeEdit() && !reviewDraftIds.some(id => document.getElementById(id)?.value)) {
+    renderHome({ passive: true });
+    return true;
+  }
+  if (!oldPrompt) {
+    if (habitsHeading) habitsHeading.textContent = "Previous day's habits";
+    const prompt = document.createElement("section");
+    prompt.id = "arc-day-changed";
+    prompt.className = "card";
+    prompt.innerHTML = `<p class="sub" role="status">This view is still showing the previous tracker day.</p><button type="button" class="btn ghost">Show current tracker day</button>`;
+    section.before(prompt);
+    prompt.querySelector("button").onclick = () => {
+      if (!profileCurrent || !profileForeground) return;
+      if (hasOtherHomeEdit(false)) { toast("Finish or close your edit before switching days."); return; }
+      const drafts = reviewDraftIds.map(id => [id, document.getElementById(id)?.value || ""]);
+      renderHome({ passive: true });
+      for (const [id, value] of drafts) { const field = document.getElementById(id); if (field) field.value = value; }
+      const heading = screen.querySelector("[data-current-habits-heading]");
+      if (heading) { heading.tabIndex = -1; heading.focus(); }
+    };
+  }
+  return true;
+}
+function guardStaleDayControl(event) {
+  if (!event.target.closest("[data-rendered-tracker-day], #chTake, #chSkip, #chTick, #chDrop")) return;
+  if (!refreshDayPrompt()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (event.type === "change" && event.target.type === "file") {
+    activeDayPickers.delete(event.target);
+    event.target.value = "";
+    toast("The tracker day changed. Switch days, then choose the photo again.");
+  }
+  screen.querySelector("#arc-day-changed button")?.focus();
+}
+function checkTrackerForeground() {
+  refreshDayPrompt(true);
+  return checkSetupReminders();
+}
+function renderHome({ passive = false } = {}) {
+  activeDayPickers.clear();
   setTabs("home");
   const c = coach();
   const ds = todayStr();
@@ -1115,8 +1175,8 @@ function renderHome() {
     <div class="card"><div class="heat-cap">Last 30 days \u2014 brighter means more of what was due got done</div>
       <div class="heatgrid">${heatHTML(30)}</div></div>
     ${profileHTML()}
-    <h2>Today's habits</h2>
-    <div class="card classic-habit-card" aria-label="Today's habits">
+    <h2 data-current-habits-heading>Today's habits</h2>
+    <div class="card classic-habit-card" aria-label="Today's habits" data-rendered-tracker-day="${ds}">
       ${CLASSIC_HABIT_STYLES}
       ${S.habits.map((h) => habitRowHTML(h, day, ds)).join("")}
       ${dayPhotoRow(ds)}
@@ -1148,9 +1208,9 @@ function renderHome() {
     ${notesHTML()}
     ${supportHTML()}
     ${logoutFormHTML()}`;
-  scheduleSupportReminder();
+  if (!passive) scheduleSupportReminder();
   document.querySelectorAll("[data-recap]").forEach((b) => (b.onclick = () => showMonthRecap(b.dataset.recap)));
-  maybeShowMonthRecap();
+  if (!passive) maybeShowMonthRecap();
   document.querySelectorAll(".classic-habit-toggle").forEach((el) => (el.onclick = () => {
     const id = el.dataset.hab;
     if (id === "h1") {
@@ -1173,6 +1233,10 @@ function renderHome() {
     save();
     renderHome();
   }));
+  document.querySelectorAll("[data-proof], [data-day-photos]").forEach(inp => {
+    inp.addEventListener("click", () => activeDayPickers.add(inp));
+    for (const type of ["cancel", "change"]) inp.addEventListener(type, () => activeDayPickers.delete(inp));
+  });
   document.querySelectorAll("[data-proof]").forEach((inp) => (inp.onchange = () => {
     if (inp.files && inp.files[0]) addProof(ds, inp.files[0]);
   }));
@@ -1256,20 +1320,30 @@ function dayPhotoRow(ds) {
 }
 /* proof photos are scaled down and kept on this device, one per day */
 function addProof(ds, file) {
-  const reader = new FileReader();
+  const reader = new FileReader(), state = S;
+  dayPhotoBusy++;
+  const finish = () => dayPhotoBusy--;
+  reader.onerror = reader.onabort = finish;
   reader.onload = () => {
     const img = new Image();
+    img.onerror = finish;
     img.onload = () => {
-      const max = 480, scale = Math.min(1, max / Math.max(img.width, img.height));
-      const cv = document.createElement("canvas");
-      cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
-      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-      S.proofs[ds] = cv.toDataURL("image/jpeg", 0.72);
-      S.log[ds] = S.log[ds] || {};
-      if (!S.log[ds].h1) { S.log[ds].h1 = true; S.xp += 12; } /* 10 for the habit + 2 for the proof */
-      save();
-      pushCoachMsg(pick(coach().complete));
-      renderHome();
+      try {
+        if (S !== state || !profileCurrent || ds !== todayStr()) {
+          toast("The tracker day or session changed. Choose the photo again on the current day.");
+          return;
+        }
+        const max = 480, scale = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        S.proofs[ds] = cv.toDataURL("image/jpeg", 0.72);
+        S.log[ds] = S.log[ds] || {};
+        if (!S.log[ds].h1) { S.log[ds].h1 = true; S.xp += 12; } /* 10 for the habit + 2 for the proof */
+        save();
+        pushCoachMsg(pick(coach().complete));
+        renderHome();
+      } finally { finish(); }
     };
     img.src = reader.result;
   };
@@ -1309,13 +1383,18 @@ function dayImage(file) {
 async function addDayPictures(ds, files, picker) {
   const state = S;
   picker.disabled = true;
+  dayPhotoBusy++;
   const room = Math.max(0, MAX_DAY_PICTURES - (S.dayPhotos?.[ds]?.length || 0));
   const images = [];
   for (const file of files.slice(0, room)) {
     try { images.push(await dayImage(file)); } catch { /* Keep any other valid selections. */ }
   }
   picker.disabled = false;
-  if (S !== state) return;
+  dayPhotoBusy--;
+  if (S !== state || !profileCurrent || ds !== todayStr()) {
+    toast("The tracker day or session changed. Choose the photos again on the current day.");
+    return;
+  }
   if (!images.length) { toast("Couldn't open those images. Try a different photo."); return; }
   saveDayPictures(ds, [...(S.dayPhotos?.[ds] || []), ...images].slice(0, MAX_DAY_PICTURES));
 }
@@ -2779,7 +2858,7 @@ if (profileCurrent) {
       }
     });
     window.addEventListener("pagehide", () => setProfileCovered(true));
-    window.addEventListener("pageshow", event => { if (event.persisted) recheckProfile(); });
+    window.addEventListener("pageshow", event => { if (event.persisted) recheckProfile().then(ok => { if (ok) refreshDayPrompt(true); }); });
   }
   const startTracker = () => {
     if (PROFILE_REQUIRED) {
@@ -2788,7 +2867,7 @@ if (profileCurrent) {
     checkMiss();
     window.addEventListener("hashchange", route);
     route();
-    setInterval(checkSetupReminders, 15000);
+    setInterval(checkTrackerForeground, 15000);
   };
   if (PROFILE_REQUIRED) {
     const startVerified = () => recheckProfile().then(ok => { if (ok) startTracker(); });
@@ -2797,11 +2876,13 @@ if (profileCurrent) {
     });
     else startVerified();
   } else startTracker();
+  screen.addEventListener("click", guardStaleDayControl, true);
+  screen.addEventListener("change", guardStaleDayControl, true);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && PROFILE_REQUIRED) setProfileCovered(true);
     else if (!document.hidden) {
-      if (PROFILE_REQUIRED) recheckProfile().then(ok => { if (ok) checkSetupReminders(); });
-      else checkSetupReminders();
+      if (PROFILE_REQUIRED) recheckProfile().then(ok => { if (ok) checkTrackerForeground(); });
+      else checkTrackerForeground();
     }
   });
 } else {
