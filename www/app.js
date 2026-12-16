@@ -1333,7 +1333,6 @@ async function renderClip(ds, anchor, mount, blocked) {
   if (!mount || !PROFILE_REQUIRED || !PROFILE_VALID || !profileCurrent || !profileForeground) return;
   mount.hidden = false;
   const slot = mount.dataset.arcClip;
-  const isExtra = slot.startsWith('extra-');
   const todayWindow = () => habitDayWindow().anchor === anchor;
   const stillHere = () => mount.isConnected && profileCurrent && profileForeground && !document.hidden && todayWindow();
   const message = mount.querySelector('[role=status]');
@@ -1353,7 +1352,7 @@ async function renderClip(ds, anchor, mount, blocked) {
     if (url) { player.src = url; player.hidden = false; }
     remove.hidden = !url || blocked;
     picker.disabled = blocked;
-    mount.querySelector("[data-arc-clip-label]").textContent = url ? (isExtra ? "Replace extra video" : "Replace habit video") : (isExtra ? "Add extra video" : "Add habit video");
+    mount.querySelector("[data-arc-clip-label]").textContent = url ? "Replace extra video" : "Add extra video";
     message.textContent = blocked ? 'Read-only while these tracker dates overlap.' : url ? 'Video saved on this device only.' : 'Add a video of up to 50 MB. It stays on this device and does not change your check-off or XP.';
     picker.onclick = () => activeDayPickers.add(picker);
     picker.oncancel = () => activeDayPickers.delete(picker);
@@ -1456,8 +1455,7 @@ function habitRowHTML(h, day, ds) {
   const controls = !required ? "" : proof
     ? `<div class="proof-row classic-proof"><img class="proof-thumb" src="${escapeHtml(proof)}" alt="Your proof"><span class="proof-ok">Proof +2 XP</span><label class="proof-link">Replace${proofPicker}</label><button type="button" class="proof-link" data-proof-remove>Remove</button></div>`
     : `<div class="proof-row classic-proof"><label class="proof-add">+ Add proof to check it off <span>(+2 XP)</span>${proofPicker}</label></div>`;
-  const video = /^[A-Za-z0-9_-]{1,55}$/.test(h.id) ? clipMarkup(`habit-${h.id}`, title) : "";
-  return `<div class="classic-row"><button type="button" class="classic-habit-toggle ${required ? "nonneg" : ""} ${done ? "done" : ""}" data-hab="${escapeHtml(h.id)}" role="checkbox" aria-checked="${done}"><span class="classic-box" aria-hidden="true">&#10003;</span><span>${escapeHtml(title)}</span></button>${controls}${video}</div>`;
+  return `<div class="classic-row"><button type="button" class="classic-habit-toggle ${required ? "nonneg" : ""} ${done ? "done" : ""}" data-hab="${escapeHtml(h.id)}" role="checkbox" aria-checked="${done}"><span class="classic-box" aria-hidden="true">&#10003;</span><span>${escapeHtml(title)}</span></button>${controls}</div>`;
 }
 function clipMarkup(slot,title) {
   return `<div class="classic-proof" data-arc-clip="${escapeHtml(slot)}" hidden><label class="btn ghost" style="display:inline-flex;align-items:center;min-height:40px;position:relative"><span data-arc-clip-label>Add video</span><input class="classic-picker" type="file" accept="video/mp4,video/quicktime,video/webm" aria-label="${escapeHtml(title)} video" disabled></label><p class="gal-sub" role="status">Opening video storage…</p><video data-arc-clip-player controls playsinline preload="metadata" hidden style="max-width:100%;max-height:180px"></video><button type="button" class="proof-link" hidden>Remove video</button></div>`;
@@ -2443,7 +2441,7 @@ function renderSetup() {
       <h2>Bring over past progress</h2>
       <p>Coming from another habit tracker? Imported days count toward your streak, full clears and rank.</p>
       <div class="setup-box" id="impBox"></div>
-      ${PROFILE_REQUIRED && PROFILE_VALID ? '<h2>Saved videos</h2><p>Videos stay in this tracker copy, with no backup or sharing. Manage clips from older days or remove them to free space.</p><button type="button" class="btn ghost" id="manageSavedVideos">Manage saved videos</button><div id="savedVideoList" aria-live="polite"></div>' : ''}
+      ${PROFILE_REQUIRED && PROFILE_VALID ? '<h2>Saved videos</h2><p>Videos stay in this tracker copy, with no backup or sharing. Find videos you previously attached to a habit, play saved clips, or remove them to free space.</p><button type="button" class="btn ghost" id="manageSavedVideos">Manage saved videos</button><div id="savedVideoList" aria-live="polite"></div>' : ''}
       <h2>Erase everything</h2>
       <div class="setup-box"><p>Clears your local log, habits, character, goals, notes and proof on this device. To keep your habits and go back to Week 1, use Start a new arc instead.</p>
       <button type="button" class="btn ghost danger" id="wipeBtn">Erase everything</button></div>`)}
