@@ -459,6 +459,9 @@ function toast(msg) {
 function newOnboarding() { return { step:0, coachFace:null, habits:[], customTag:"gym", customName:"", answers:[], archetype:null }; }
 let ob = newOnboarding();
 /* The key gate: first thing seen until a key checks out, exactly like the Arc beta. */
+function logoutFormHTML() {
+  return ACCESS.serverGated ? `<form data-profile-logout method="post" action="./__logout" style="margin-top:14px"><button type="submit" class="btn ghost" style="width:100%">Log out</button><p class="gal-sub" style="margin-top:8px">Signing out never erases the tracker saved on this device.</p></form>` : "";
+}
 function renderGate() {
   tabbar.classList.add("hidden");
   document.getElementById("headerBadge").textContent = "Locked";
@@ -526,7 +529,8 @@ function renderOnboarding() {
           <small>Male</small>
         </button>
       </div>
-      <button class="btn" id="next" ${ob.coachFace ? "" : "disabled"}>Continue</button>`;
+      <button class="btn" id="next" ${ob.coachFace ? "" : "disabled"}>Continue</button>
+      ${logoutFormHTML()}`;
     document.querySelectorAll("#coachPick .coach-opt").forEach((b) => (b.onclick = () => { ob.coachFace = b.dataset.f; renderOnboarding(); }));
     document.getElementById("next").onclick = () => moveOnboarding(2);
     offerOwnerRecovery();
@@ -1119,7 +1123,8 @@ function renderHome() {
     ${galleryHTML()}
     ${weeklyReviewHTML()}
     ${notesHTML()}
-    ${supportHTML()}`;
+    ${supportHTML()}
+    ${logoutFormHTML()}`;
   scheduleSupportReminder();
   document.querySelectorAll("[data-recap]").forEach((b) => (b.onclick = () => showMonthRecap(b.dataset.recap)));
   maybeShowMonthRecap();
