@@ -499,7 +499,8 @@ function quizResult() {
 function renderOnboarding() {
   setHeader();
   tabbar.classList.add("hidden");
-  const dots = `<div class="step-dots">${[0, 1, 2, 3].map((i) => `<i class="${ob.step >= i ? "on" : ""}"></i>`).join("")}</div>`;
+  const step = ob.step === 0 ? 0 : ob.step === 3 ? 2 : 1;
+  const dots = `<div class="step-dots" aria-hidden="true">${[0,1,2].map((i) => `<i class="${step >= i ? "on" : ""}"></i>`).join("")}</div>`;
   if (ob.step === 0) {
     screen.innerHTML = `${dots}
       <h1>Pick your coach</h1>
@@ -518,9 +519,10 @@ function renderOnboarding() {
       </div>
       <button class="btn" id="next" ${ob.coachFace ? "" : "disabled"}>Continue</button>`;
     document.querySelectorAll("#coachPick .coach-opt").forEach((b) => (b.onclick = () => { ob.coachFace = b.dataset.f; renderOnboarding(); }));
-    document.getElementById("next").onclick = () => { ob.step = 1; renderOnboarding(); };
+    document.getElementById("next").onclick = () => { ob.step = 2; renderOnboarding(); screen.scrollTop = 0; };
   } else if (ob.step === 3) {
     screen.innerHTML = `${dots}
+      <button class="btn ghost arch-back" type="button" id="backToArchetypes">Back to archetypes</button>
       <h1>Choose your habits</h1>
       <p class="sub">One to three daily habits. Pick from the list or add your own. Tags track your week - Gym, Train, Study.</p>
       <div class="chip-row" id="habits">${HABIT_PRESETS.map((h) =>
@@ -531,6 +533,7 @@ function renderOnboarding() {
         <button class="btn ghost" id="addCustom" type="button" ${ob.habits.length < 3 ? "" : "disabled"}>Add habit</button>
       </div>
       <button class="btn" id="next" ${ob.habits.length ? "" : "disabled"}>Start my arc (${ob.habits.length}/3)</button>`;
+    document.getElementById("backToArchetypes").onclick = () => { ob.step = 2; renderOnboarding(); screen.scrollTop = 0; };
     document.querySelectorAll("#habits .chip").forEach((c) => (c.onclick = () => {
       const name = c.dataset.name;
       const preset = HABIT_PRESETS.find((p) => p.name === name);
@@ -556,50 +559,44 @@ function renderOnboarding() {
       S.unread = 1;
       save();
       go("reveal");
+      screen.scrollTop = 0;
     };
   } else if (ob.step === 1) {
     const qi = ob.answers.length;
     const question = QUIZ[qi];
     screen.innerHTML = `${dots}
       <h1>Quick quiz</h1>
-      <p class="sub">Question ${qi + 1} of ${QUIZ.length}. Answer honestly - it picks the coach archetype that fits you. Optional: skip it and choose your own.</p>
+      <p class="sub">Question ${qi + 1} of ${QUIZ.length}. Answer the questions to get a suggestion. You can still choose any archetype.</p>
       <div class="quiz-q">${question.q}</div>
       <div id="ans" class="quiz-ans">${question.answers.map((a, i) => `<button class="quiz-a" data-i="${i}" type="button">${a.t}</button>`).join("")}</div>
-      <button class="btn ghost" id="skipQuiz" type="button">Skip for now</button>`;
+      <button class="btn ghost" id="skipQuiz" type="button">Back to archetypes</button>`;
     document.getElementById("skipQuiz").onclick = () => { ob.answers = []; ob.step = 2; renderOnboarding(); };
     document.querySelectorAll("#ans .quiz-a").forEach((b) => (b.onclick = () => {
       ob.answers.push(question.answers[Number(b.dataset.i)].a);
       if (ob.answers.length >= QUIZ.length) {
         ob.step = 2;
-        if (!ob.archetype) ob.archetype = quizResult();
+        screen.scrollTop = 0;
       }
       renderOnboarding();
     }));
   } else {
     const taken = ob.answers.length >= QUIZ.length;
     const match = taken ? quizResult() : null;
-    screen.innerHTML = `${dots}
-      <h1>Choose your archetype</h1>
-      <p class="sub">${taken ? `The quiz matched you with <b>${ARCHETYPES[match].title}</b>. Take it, or choose the line that fits you.` : "Read each one, then tap the one that sounds most like you. You can change it later."}</p>
-      <div class="arch-list">${Object.keys(ARCHETYPES).map((k) => {
-        const a = ARCHETYPES[k];
-        return `<button class="arch-card ${ob.archetype === k ? "sel" : ""}" data-k="${k}" type="button">
-          <div class="emblem arch-emblem" style="--hue:${a.hue};--glow-a:.9;--icon-op:1;--gray:0">
-            <div class="ring ring-outer"></div><div class="ring ring-mid"></div><div class="glow"></div>
-            <div class="icon"><img src="${ARCH_ART[k]}" alt=""></div>
-          </div>
-          <div class="arch-info">
-            <b>${a.title}${k === match ? ' <span class="match-badge">Quiz match</span>' : ""}</b>
-            <span>${a.blurb}</span>
-            <small>Characters in this line: ${a.line}</small>
-          </div>
+    screen.innerHTML = `${dots}<section class="classic-picker" aria-labelledby="pickerTitle">
+      <div class="pick-kicker">Choose your archetype</div>
+      <h1 id="pickerTitle" tabindex="-1">Which one are you?</h1>
+      <p class="pick-sub">${taken ? `The quiz matched you with <b>${ARCHETYPES[match].title}</b>. Choose that card or any other.` : "Read each one, then tap the one that sounds most like you. You can change it later."}</p>
+      <div class="pick-grid">${Object.entries(CLASSIC_PICKER_QUOTES).map(([key, quote]) => {
+        const a = ARCHETYPES[key];
+        return `<button class="pick-card${match === key ? ' pick-match' : ''}" type="button" data-pick-arc="${key}" style="--hue:${a.hue}">
+          <img src="${ARCH_ART[key]}" width="84" height="84" alt="">
+          <span class="pick-text"><b>${a.title}</b><span class="pick-line">“${escapeHtml(quote)}”</span>${match === key ? '<span class="pick-match-label">Quiz match</span>' : ''}</span>
         </button>`;
       }).join("")}</div>
-      ${taken ? "" : '<button class="btn ghost" id="takeQuiz" type="button">Not sure? Take the quiz</button>'}
-      <button class="btn" id="next" ${ob.archetype ? "" : "disabled"}>Continue</button>`;
-    if (!taken) document.getElementById("takeQuiz").onclick = () => { ob.answers = []; ob.step = 1; renderOnboarding(); };
-    document.querySelectorAll(".arch-card").forEach((b) => (b.onclick = () => { ob.archetype = b.dataset.k; renderOnboarding(); }));
-    document.getElementById("next").onclick = () => { ob.step = 3; renderOnboarding(); };
+      <button type="button" class="pick-quiz" id="takeQuiz">${taken ? "Take the archetype quiz again" : "Not sure? Take the archetype quiz"}</button>
+    </section>`;
+    document.getElementById("takeQuiz").onclick = () => { ob.answers = []; ob.step = 1; renderOnboarding(); screen.scrollTop = 0; };
+    document.querySelectorAll("[data-pick-arc]").forEach(b => (b.onclick = () => { ob.archetype = b.dataset.pickArc; ob.step = 3; renderOnboarding(); screen.scrollTop = 0; }));
   }
 }
 
@@ -635,6 +632,17 @@ const ARCHETYPES = {
 };
 const ARCH_ART_OLD = { freespirit: "free-spirit", commander: "social-commander", relentless: "demon-grind" };
 const ARCH_ART = Object.fromEntries(Object.keys(ARCHETYPES).map((k) => [k, "/arc-tracker/k/assets/avatars/" + (ARCH_ART_OLD[k] || k) + ".png"]));
+const CLASSIC_PICKER_QUOTES = {
+  "strategist": "I don't chase outcomes. I position myself for them.",
+  "relentless": "I don't stop when I'm tired. I stop when I'm done.",
+  "prodigy": "I'm competing with who I was yesterday.",
+  "reborn": "My past is not my prison. It's my proof.",
+  "beacon": "My success is loudest when the people around me are winning too.",
+  "commander": "People remember how you made them feel.",
+  "believer": "The dream is worth believing in, so I do, fully.",
+  "underdog": "I started with nothing special. That's exactly why I'll prove it.",
+  "freespirit": "I refuse to let the weight steal the joy."
+};
 
 /* ----- coach-voice quotes and weekly challenges inside each archetype -----
    Female-coach daily lines are original quotes written in the spirit of the woman
@@ -2521,7 +2529,7 @@ function route() {
     if (ob.step === 0) offerOwnerRecovery();
     return;
   }
-  if (r === "onboarding") return renderOnboarding();
+  if (r === "onboarding") return renderHome();
   if (r === "reveal") return renderReveal();
   if (r === "chat") return renderChat();
   if (r === "setup") return renderSetup();
