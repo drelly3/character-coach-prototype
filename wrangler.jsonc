@@ -4,7 +4,7 @@
   "compatibility_date": "2026-10-01",
   "build": { "command": "node build-coach-runtime.mjs" },
   // Nonsecret label. Only the matching unique entry in the existing key secret is eligible.
-  "vars": { "COACH_AI_OWNER_LABEL": "Andrel (owner)", "APPROVED_PHOTO_RETENTION": "manual", "ALLOW_DAY_PHOTO": "true", "PILOT_ENABLED": "true", "ARCTRACKER_EMAIL_CUTOVER": "recovery" },
+  "vars": { "COACH_AI_OWNER_LABEL": "Andrel (owner)", "APPROVED_PHOTO_RETENTION": "manual", "ALLOW_DAY_PHOTO": "true", "PILOT_ENABLED": "true", "ARCTRACKER_EMAIL_CUTOVER": "true" },
   "d1_databases": [
     { "binding": "DB", "database_name": "arc-private-share", "database_id": "a8cee56d-ca42-4582-aab5-0f45e3b75038" }
   ],
