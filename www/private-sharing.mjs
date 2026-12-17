@@ -14,7 +14,7 @@ export function trackerWindowAt(now,sourceZone){
  assert(now instanceof Date&&Number.isFinite(now.getTime()),'Tracker clock unavailable');
  let parts;try{parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:sourceZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));}catch{throw Error('Confirm tracker timezone');}
  assert(typeof sourceZone==='string'&&sourceZone.length>0,'Confirm tracker timezone');
- const local=parts.year+'-'+parts.month+'-'+parts.day,today=now.toISOString().slice(0,10);
+ const local=parts.year+'-'+parts.month+'-'+parts.day,today=local;
  const yesterday=new Date(Date.parse(local+'T00:00:00Z')-864e5).toISOString().slice(0,10);
  return {today,yesterday,anchor:today+'/'+local,collision:today===yesterday};
 }
