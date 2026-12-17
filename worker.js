@@ -1,3 +1,4 @@
+import { shareApi } from "./tracker-share.mjs";
 // Access key lock for the coach app (named keys supported).
 // Set LOCKED back to true to require keys again; the COACH_KEYS secret and all key handling stay in place.
 // Serves the coach prototype from ./www behind a server-side access key.
@@ -70,6 +71,15 @@ export default {
     let activeProfile, showRecoveryNote = false;
     if (LOCKED) {
     const hashes = await validHashes(env);
+    // Read-only admin attestation. This checks enrollment in the existing key registry without
+    // authenticating as the member or touching the member's copy. Omitted without its own secret.
+    if (hasPrefix && path === "/__pilot_pin_check" && url.origin === "https://animemindset.com") {
+      const token=request.headers.get("X-Arc-Admin-Check");
+      if(request.method!=="GET" || !/^[a-f0-9]{64}$/.test(env.PILOT_PIN_CHECK_DIGEST||"") || !/^[-_A-Za-z0-9]{43}$/.test(token||"") || await sha256(token)!==env.PILOT_PIN_CHECK_DIGEST) return new Response(null,{status:404,headers:{"Cache-Control":"no-store"}});
+      const count=(await Promise.all(hashes.map(profileId))).filter(p=>p===env.PILOT_EXPECTED_PROFILE).length;
+      return Response.json({uniquePin:count===1,pilotEnabled:env.PILOT_ENABLED==="true"},{headers:{"Cache-Control":"private, no-store"}});
+    }
+
 
     // Sign out of this web session only. Never clear browser storage.
     if (hasPrefix && path === "/__logout") {
@@ -121,6 +131,21 @@ export default {
     if (!path.startsWith("/promo/") && (!c || !hashes.includes(c))) {
       return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
     }
+    if (path.startsWith("/__share/")) {
+      const profile=await profileId(c), route=path.slice(8);
+      try {
+        if (env.PILOT_ENABLED !== "true" || profile !== env.PILOT_EXPECTED_PROFILE || !hasPrefix || url.origin !== "https://animemindset.com") throw 404;
+        if (route === "/source/start" && request.method === "POST" && !/(?:^|;\s*)__Host-arc-share-copy=[-_A-Za-z0-9]{43}(?:;|$)/.test(request.headers.get("Cookie")||"")) {
+          const token=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+          const h=new Headers(request.headers);h.set("Cookie",(h.get("Cookie")||"")+"; __Host-arc-share-copy="+token);
+          const response=await shareApi(new Request(request,{headers:h}),env,profile,route);
+          response.headers.append("Set-Cookie","__Host-arc-share-copy="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000");
+          return response;
+        }
+        return await shareApi(request, env, profile, route);
+      }
+      catch (x) { return Response.json({ error: "Not available" }, { status: typeof x === "number" ? x : 500, headers: { "Cache-Control": "private, no-store" } }); }
+    }
     if ((path === "/" || path === "/index.html" || path === "/__profile_session") && c && hashes.includes(c)) activeProfile = await profileId(c);
     if (activeProfile && (path === "/" || path === "/index.html")) showRecoveryNote = await ownerCoachAllowed(env,c);
     if (path === "/__profile_session") {
@@ -171,7 +196,7 @@ export default {
     if (activeProfile && res.ok && (path === "/" || path === "/index.html") &&
         out.headers.get("Content-Type")?.includes("text/html")) {
       return new HTMLRewriter().on("head", {
-        element(head) { head.prepend(`<meta name="arc-tracker-profile" content="${activeProfile}">${showRecoveryNote ? '<meta name="arc-tracker-recovery-note" content="yes">' : ""}`, {html:true}); }
+        element(head) { head.prepend(`<meta name="arc-tracker-profile" content="${activeProfile}">${env.PILOT_ENABLED === "true" && activeProfile === env.PILOT_EXPECTED_PROFILE ? '<meta name="arc-private-sharing" content="enabled">' : ""}${showRecoveryNote ? '<meta name="arc-tracker-recovery-note" content="yes">' : ""}`, {html:true}); }
       }).transform(out);
     }
     return out;

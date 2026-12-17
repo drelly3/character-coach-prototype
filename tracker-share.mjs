@@ -1,31 +1,44 @@
 // Tracker-side share API, mounted inside the existing tracker worker at /arctracker/__share/*.
 // Auth is the tracker's own access-key cookie: the worker resolves the verified profile and every
 // route requires the share bound to exactly that profile. Same-origin; no tokens in the client.
-import {MAX,CAP,PART,uuid,now,headers,json,no,date,id,opaque,exact,zone,profileId,input,bin,digest,encryptPart,sweep,trackerWindowAt,validateItems} from './shared.mjs';
+import {MAX,CAP,PART,uuid,now,enc,headers,json,no,date,id,opaque,exact,zone,profileId,input,bin,digest,encryptPart,sweep,trackerWindowAt,validateItems} from './shared.mjs';
 
 export async function shareApi(req, env, profile, rest){
- if (!profileId(profile)) no();
+ if (!profileId(profile) || profile !== env.PILOT_EXPECTED_PROFILE || env.PILOT_ENABLED !== 'true') no();
+ if (!['GET','HEAD'].includes(req.method) && req.headers.get('origin') !== new URL(req.url).origin) no(403);
+ const key = /(?:^|;\s*)__Host-arc-share-copy=([-_A-Za-z0-9]{43})(?:;|$)/.exec(req.headers.get('cookie')||'')?.[1];
+ if (!key) no();
+ const copyHash = await digest(new TextEncoder().encode(key));
  const db = env.DB.withSession('first-primary'); const q = (s,...v) => db.prepare(s).bind(...v);
  const share = async states => {
-  const s = await q(`SELECT * FROM share WHERE profile=? AND state IN(${states}) AND (expires IS NULL OR expires>?)`, profile, now()).first();
+  const s = await q(`SELECT * FROM share WHERE profile=? AND state IN(${states}) AND (expires IS NULL OR expires>?) AND id IN (SELECT share_id FROM source_copy WHERE profile=? AND nonce_hash=? AND connected=1)`, profile, now(),profile,copyHash).first();
   if (!s) no(); return s;
  };
  const windowOf = s => trackerWindowAt(new Date(), s.zone);
  const guard = (s, anchor) => { const w = windowOf(s); if (typeof anchor !== 'string' || anchor !== w.anchor) no(409); return w; };
  let m;
 
- if (rest === '/bind' && req.method === 'POST') {
-  await sweep(env);
+ if (rest === '/source/start' && req.method === 'POST') {
   const b = await input(req);
-  if (!exact(b, ['ref','zone','anchor']) || !/^[-_A-Za-z0-9]{22}$/.test(b.ref) || !zone(b.zone)) no(400);
-  const w = trackerWindowAt(new Date(), b.zone);
-  if (b.anchor !== w.anchor) no(409);
+  if (!exact(b, ['zone','anchor']) || !zone(b.zone)) no(400);
+  if (trackerWindowAt(new Date(), b.zone).anchor !== b.anchor) no(409);
+  const ref = enc(crypto.getRandomValues(new Uint8Array(12))), t = now();
+  await db.batch([
+   q('DELETE FROM source_copy WHERE connected=0 AND expires<=?', t),
+   q('INSERT INTO source_copy(ref,profile,nonce_hash,zone,expires) VALUES(?,?,?,?,?)',ref,profile,copyHash,b.zone,t+600),
+  ]);
+  return json(201,{ref,expires:t+600});
+ }
+ if (rest === '/source/finish' && req.method === 'POST') {
+  const b = await input(req);
+  if (!exact(b, ['ref']) || !/^[-_A-Za-z0-9]{16}$/.test(b.ref)) no(400);
   const t = now();
-  const bound = await q('UPDATE sender_handoff SET used=1 WHERE ref=? AND expires>? AND used=0 RETURNING share_id, sender', b.ref, t).first();
-  if (!bound) no();
-  const r = await q("UPDATE share SET profile=?, zone=? WHERE id=? AND sender=? AND state='pending' AND expires>? AND profile=''", profile, b.zone, bound.share_id, bound.sender, t).run();
-  if (r.meta.changes !== 1) no(); // already bound to a different profile: fail closed
-  return json(200, {share: bound.share_id, state:'pending'});
+  const [bound] = await db.batch([
+    q("UPDATE source_copy SET connected=1 WHERE ref=? AND profile=? AND nonce_hash=? AND expires>? AND connected=0 AND share_id IN (SELECT id FROM share WHERE state='pending' AND expires>? AND profile='') RETURNING share_id,zone",b.ref,profile,copyHash,t,t),
+    q("UPDATE share SET profile=?,zone=(SELECT zone FROM source_copy WHERE ref=?) WHERE id=(SELECT share_id FROM source_copy WHERE ref=? AND profile=? AND nonce_hash=? AND connected=1 AND expires>?) AND state='pending' AND expires>? AND profile=''",profile,b.ref,b.ref,profile,copyHash,t,t),
+  ]);
+  if (!bound.results?.length) no();
+  return json(200,{state:'pending'});
  }
 
  if (rest === '/state' && req.method === 'GET') {
@@ -35,7 +48,7 @@ export async function shareApi(req, env, profile, rest){
    q('SELECT day,habit,kind,event,added FROM item_consent WHERE share_id=? ORDER BY added LIMIT 100', s.id),
    q('SELECT id,event,day,habit,length,media_type,ready FROM photo WHERE share_id=? ORDER BY day LIMIT 100', s.id),
   ]);
-  return json(200, {share:s.id, state:s.state, policy:s.photo_policy, anchor:w.anchor, collision:w.collision, items:items.results, photos:photos.results});
+  return json(200, {share:s.id, state:s.state, policy:s.photo_policy, anchor:w.anchor, collision:w.collision, dayPhotoEnabled: env.ALLOW_DAY_PHOTO === 'true', items:items.results, photos:photos.results});
  }
 
  if (rest === '/consent' || rest === '/add-items') {
@@ -66,7 +79,9 @@ export async function shareApi(req, env, profile, rest){
   const s = await share("'active'"); const w = windowOf(s);
   const b = await input(req);
   if (!exact(b, ['day','habit','event','taken','mime','length','digests']) || (b.day !== w.today && b.day !== w.yesterday) || !id(b.habit) || !id(b.event) || !Number.isSafeInteger(b.taken) || b.taken > now() || !['image/jpeg','image/png'].includes(b.mime) || !Number.isSafeInteger(b.length) || b.length < 1 || b.length > MAX || !Array.isArray(b.digests) || b.digests.length !== Math.ceil(b.length/PART) || !b.digests.every(d => /^[-_A-Za-z0-9]{43}$/.test(d))) no(400);
-  const permit = await q("SELECT 1 AS ok FROM item_consent WHERE share_id=? AND day=? AND habit=? AND ((kind='existing-photo' AND event=?) OR (kind='new-photo' AND added<=?) OR (kind='day-photo' AND ?=1)) LIMIT 1", s.id, b.day, b.habit, b.event, b.taken, env.ALLOW_DAY_PHOTO === 'true' ? 1 : 0).first();
+  const expectedEvent=await digest(new TextEncoder().encode(JSON.stringify([b.day,b.habit,b.mime,b.length,b.digests])));
+  if(b.event!==expectedEvent)no(400);
+  const permit = await q("SELECT 1 AS ok FROM item_consent WHERE share_id=? AND day=? AND habit=? AND event=? AND (kind='existing-photo' OR (kind='day-photo' AND ?=1)) LIMIT 1",s.id,b.day,b.habit,b.event,env.ALLOW_DAY_PHOTO==='true'?1:0).first();
   if (!permit) no();
   if (b.habit === '_day' && (await q("SELECT COUNT(*) AS n FROM photo WHERE share_id=? AND day=? AND habit='_day'", s.id, b.day).first()).n >= 6) no(409);
   const rid = uuid(), n = now();

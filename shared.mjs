@@ -52,7 +52,7 @@ export const bin = async (req, max) => { const announced = req.headers.get('cont
 export const input = async r => { if (r.headers.get('content-type')?.split(';')[0] !== 'application/json') no(415); try { return JSON.parse(new TextDecoder().decode(await bin(r, 8192))); } catch (e) { no(typeof e === 'number' ? e : 400); } };
 
 let mediaKey;
-const aes = env => mediaKey ??= crypto.subtle.importKey('raw', dec(env.MEDIA_KEY), 'AES-GCM', false, ['encrypt','decrypt']);
+const aes = env => mediaKey ??= crypto.subtle.importKey('raw', dec(env.PILOT_MEDIA_KEY_V2 || (env.ACCESS_TEST_JWK ? env.MEDIA_KEY : "")), 'AES-GCM', false, ['encrypt','decrypt']);
 const alg = (iv, p, i) => ({name:'AES-GCM', iv, additionalData: te.encode(`arc-photo-v1:${p.share_id}:${p.id}:${i}`)});
 export const encryptPart = async (env, photo, i, bytes) => { const iv = crypto.getRandomValues(new Uint8Array(12)); const c = await crypto.subtle.encrypt(alg(iv, photo, i), await aes(env), bytes); return {nonce: enc(iv), ciphertext: enc(c)}; };
 export const decryptPart = async (env, photo, i, nonce, ciphertext) => crypto.subtle.decrypt(alg(dec(nonce), photo, i), await aes(env), dec(ciphertext));
@@ -87,10 +87,11 @@ export function validateItems(items, window, env){
  const seen = new Set();
  for (const d of items) {
   if (!exact(d, ['day','mode','habit','kind','event']) || !['today','yesterday'].includes(d.mode) || d.day !== window[d.mode] || (window.collision && d.mode === 'yesterday') || !id(d.habit)) no(400);
-  if (!['checkoff','existing-photo','new-photo','day-photo'].includes(d.kind)) no(400);
+  if (!['checkoff','existing-photo','day-photo'].includes(d.kind)) no(400);
   if (d.kind === 'day-photo' && env.ALLOW_DAY_PHOTO !== 'true') no(400);
   if ((d.kind === 'day-photo') !== (d.habit === '_day')) no(400);
-  if ((d.kind === 'existing-photo') ? !id(d.event) : d.event !== '') no(400);
+  // Day photos and existing habit photos are consented individually, by their exact event id.
+  if ((d.kind === 'existing-photo' || d.kind === 'day-photo') ? !id(d.event) : d.event !== '') no(400);
   const union = [d.day, d.habit, d.kind, d.event].join(':'); if (seen.has(union)) no(400); seen.add(union);
  }
 }
