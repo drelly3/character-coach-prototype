@@ -339,8 +339,8 @@ function todayStr(d) { d = d || new Date(); return d.toISOString().slice(0, 10);
 function yesterdayStr() { const d = new Date(); d.setDate(d.getDate() - 1); return todayStr(d); }
 function streak() {
   let n = 0; const d = new Date();
-  if (!allDone(todayStr(d))) d.setDate(d.getDate() - 1); /* today still in progress */
-  while (allDone(todayStr(d))) { n++; d.setDate(d.getDate() - 1); }
+  if (!allDone(challengeLocalDate(d))) d.setDate(d.getDate() - 1); /* today still in progress */
+  while (allDone(challengeLocalDate(d))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
 function allDone(ds) {
@@ -1024,7 +1024,7 @@ function heatHTML(n) {
   let out = ""; const t = new Date();
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(t); d.setDate(d.getDate() - i);
-    const ds = todayStr(d), day = S.log[ds];
+    const ds = challengeLocalDate(d), day = S.log[ds];
     let lvl = 0;
     if (day && S.habits.length) {
       const due = S.habits.filter((h) => requiredOn(h, ds));
@@ -1099,9 +1099,10 @@ function setupHomeScreenHTML() {
 }
 let habitDayMode = "today";
 function habitDayWindow(now = new Date()) {
-  const today = todayStr(now), local = challengeLocalDate(now);
-  const yesterday = new Date(Date.parse(`${local}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
-  return { today, yesterday, anchor: `${today}/${local}`, collision: today === yesterday };
+  // Use one local calendar for both slots, without rewriting any existing date key.
+  const today = challengeLocalDate(now);
+  const yesterday = new Date((localDayNumber(now)-1)*864e5).toISOString().slice(0,10);
+  return { today, yesterday, anchor: `${today}/${today}`, collision: false };
 }
 function habitDayDateLabel(ds) {
   return new Date(ds + "T12:00:00Z").toLocaleDateString(undefined, {month:"short", day:"numeric", timeZone:"UTC"});
@@ -1190,7 +1191,7 @@ function renderHome({ passive = false } = {}) {
   activeDayPickers.clear();
   setTabs("home");
   const c = coach();
-  const ds = todayStr();
+  const ds = challengeLocalDate();
   const dl = dailyLine();
   const week = weekDates();
   screen.innerHTML = `
@@ -2559,7 +2560,7 @@ function weekDates() {
   const dow = (d.getDay() + 6) % 7; /* Monday = 0 */
   d.setDate(d.getDate() - dow);
   for (let i = 0; i < 7; i++) {
-    out.push({ ds: todayStr(d), label: "MTWTFSS"[i] });
+    out.push({ ds: challengeLocalDate(d), label: "MTWTFSS"[i] });
     d.setDate(d.getDate() + 1);
   }
   return out;
