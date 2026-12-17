@@ -2584,6 +2584,14 @@ function renderSetup() {
     if (inp) inp.focus();
   };
   mountStorageCheck();
+  if (document.querySelector('meta[name="arc-key-transfer"][content="enabled"]') && PROFILE_VALID && S.onboarded) {
+    const slot=document.createElement('div');screen.prepend(slot);
+    void import('./account-import.mjs').then(({mountLegacyTransfer})=>{
+      if(!slot.isConnected||!profileCurrent)return;
+      mountLegacyTransfer({root:slot,verify:()=>recheckProfile(),readSaved:()=>JSON.parse(localStorage.getItem(KEY)||'null')});
+    }).catch(()=>{if(slot.isConnected)slot.textContent='Could not open transfer. Your old tracker is unchanged.';});
+  }
+
 }
 function habitCardHTML(h) {
   const first = h.id === "h1";
