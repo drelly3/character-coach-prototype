@@ -281,6 +281,76 @@ function hasLegacyProfile() {
   try { return PROFILE_REQUIRED && PROFILE_VALID && document.querySelector('meta[name="arc-tracker-recovery-note"][content="yes"]') && !!localStorage.getItem(LEGACY_STATE_KEY); }
   catch { return false; }
 }
+const STORAGE_CHECK_COPY = "arc-storage-check-v1";
+const STORAGE_CHECK_PROFILE = profileStorageKey("arc-storage-check-profile-v1");
+let watchStorageWrites = false, storageWriteCheck = "Not measured on this page";
+function checkedStorageWrite(next) {
+  try {
+    const raw = JSON.stringify(next);
+    localStorage.setItem(KEY, raw);
+    if (watchStorageWrites) {
+      try { storageWriteCheck = localStorage.getItem(KEY) === raw ? "Saved and read back" : "Read-back mismatch"; }
+      catch { storageWriteCheck = "Saved, but could not read it back"; }
+    }
+  } catch (error) {
+    storageWriteCheck = error?.name === "QuotaExceededError" ? "Write failed: storage limit" : "Write failed";
+    throw error;
+  }
+}
+function trackerStorageResult() {
+  let raw;
+  try { raw = localStorage.getItem(KEY); } catch { return "Could not read storage"; }
+  if (raw === null) return "No saved tracker for this key in this copy";
+  try {
+    const state = JSON.parse(raw);
+    if (!state || typeof state.onboarded !== "boolean" || !Array.isArray(state.habits)) return "Saved record has an unexpected format";
+    return state.onboarded ? "Saved setup found" : "Setup not marked complete in saved record";
+  } catch { return "Saved record has invalid JSON"; }
+}
+function mountStorageCheck() {
+  if (!PROFILE_REQUIRED || !PROFILE_VALID || !profileCurrent) return;
+  const box = document.createElement("details");
+  box.className = "setup-box";
+  box.innerHTML = `<summary>Troubleshoot saving</summary><p>Results stay here. This check never sends anything or changes your saved tracker.</p>
+    <button type="button" class="btn ghost" data-storage-check>Check saved tracker</button>
+    <button type="button" class="btn ghost" data-storage-arm>Mark this copy for a reopen check</button>
+    <button type="button" class="btn ghost" data-storage-stop>End check</button>
+    <p role="status" style="white-space:pre-line"></p>`;
+  const status = box.querySelector('[role="status"]');
+  function report(note) {
+    watchStorageWrites = true;
+    let continuity;
+    try {
+      const before = Number(localStorage.getItem(STORAGE_CHECK_COPY));
+      const present = before > 0 && Date.now() - before < 86400000;
+      continuity = !present ? "No recent copy marker" : Number(localStorage.getItem(STORAGE_CHECK_PROFILE)) === before ? "Copy and key markers both found" : "Copy marker found; this key's marker not found";
+    } catch { continuity = "Could not read the check markers"; }
+    status.textContent = [note, homeScreenInstalled() ? "Opens as a Home Screen app" : "Opens in a browser", trackerStorageResult(), continuity, "Last save: " + storageWriteCheck].filter(Boolean).join("\n");
+  }
+  box.querySelector("[data-storage-check]").onclick = () => report("");
+  box.querySelector("[data-storage-arm]").onclick = () => {
+    let note;
+    try {
+      const marker = String(Date.now());
+      localStorage.setItem(STORAGE_CHECK_PROFILE, marker);
+      localStorage.setItem(STORAGE_CHECK_COPY, marker);
+      note = "Marked. Reopen the same icon, then tap Check saved tracker.";
+    } catch (error) {
+      note = error?.name === "QuotaExceededError" ? "Test write failed: storage limit" : "Test write failed";
+    }
+    report(note);
+  };
+  box.querySelector("[data-storage-stop]").onclick = () => {
+    try {
+      localStorage.removeItem(STORAGE_CHECK_PROFILE);
+      localStorage.removeItem(STORAGE_CHECK_COPY);
+      status.textContent = "Check ended.";
+    } catch { status.textContent = "Could not remove the test markers. Your saved tracker was not changed."; }
+    watchStorageWrites = false;
+    storageWriteCheck = "Not measured on this page";
+  };
+  screen.append(box);
+}
 let S = load();
 function load() {
   if (!profileCurrent) return fresh();
@@ -333,7 +403,7 @@ function migrate() {
   if (changed) save();
 }
 migrate();
-function save() { if (profileCurrent) localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { if (profileCurrent) checkedStorageWrite(S); }
 function coach() { return COACHES[S.coachFace] || COACHES.male; }
 function todayStr(d) { d = d || new Date(); return d.toISOString().slice(0, 10); }
 function yesterdayStr() { const d = new Date(); d.setDate(d.getDate() - 1); return todayStr(d); }
@@ -627,6 +697,7 @@ function renderOnboarding() {
     document.getElementById("takeQuiz").onclick = () => { if (taken) ob.answers = []; moveOnboarding(1); };
     document.querySelectorAll("[data-pick-arc]").forEach(b => (b.onclick = () => { ob.archetype = b.dataset.pickArc; moveOnboarding(3); }));
   }
+  if (ob.step === 0) mountStorageCheck();
 }
 
 /* ----- reveal ----- */
@@ -2141,7 +2212,7 @@ function openNewArc() {
   };
   draw(); dialog.showModal();
 }
-function saveSetupState(next) { if (!profileCurrent) return; localStorage.setItem(KEY, JSON.stringify(next)); S = next; }
+function saveSetupState(next) { if (!profileCurrent) return; checkedStorageWrite(next); S = next; }
 function mountVideoManager() {
   const setupSharing = document.getElementById('setupPrivateSharing');
   if (setupSharing) setupSharing.onclick = () => openPrivateSharingFlow();
@@ -2512,6 +2583,7 @@ function renderSetup() {
     const inp = document.getElementById(id + "_habit");
     if (inp) inp.focus();
   };
+  mountStorageCheck();
 }
 function habitCardHTML(h) {
   const first = h.id === "h1";
