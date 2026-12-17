@@ -59,6 +59,18 @@ export default {
     const hasPrefix = url.pathname === PREFIX || url.pathname.startsWith(PREFIX + "/");
     const base = hasPrefix ? PREFIX : "";
     let path = hasPrefix ? url.pathname.slice(PREFIX.length) || "/" : url.pathname;
+    const production = url.origin === 'https://animemindset.com' && hasPrefix;
+    const cutover = production && env.ARCTRACKER_EMAIL_CUTOVER === 'true';
+    const transfer = cutover || (production && env.ARCTRACKER_EMAIL_CUTOVER === 'recovery' && url.searchParams.get('legacy') === '1');
+    const recoveryUrl = base + '/?legacy=1';
+    // Only the ordinary entry changes. Existing Home Screen installs launch index.html on this origin.
+    if (cutover && ['GET','HEAD'].includes(request.method)) {
+      if (path === '/' && !url.searchParams.has('key') && url.searchParams.get('legacy') !== '1') {
+        return new Response(null, {status:302,headers:{Location:'https://tracker.animemindset.com/', 'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+      }
+    }
+    if (transfer && path === '/index.html' && ['GET','HEAD'].includes(request.method)) path = '/';
+
     // Previously shared promo page URLs go to the in-page tour. Leave media and screenshots public at their existing paths.
     if (hasPrefix && (request.method === "GET" || request.method === "HEAD") &&
         (path === "/promo" || path === "/promo/" || path === "/promo/index.html" || path === "/promo/index")) {
@@ -98,7 +110,7 @@ export default {
       try { key = String((await request.formData()).get("key") || "").trim().toUpperCase(); } catch (e) {}
       const h = key && await sha256(key);
       if (!h || !hashes.includes(h)) return gate(switchPath, true, 401, true);
-      return new Response(null,{status:303,headers:{Location:base+"/#/chat","Set-Cookie":setCookie(h),"Cache-Control":"no-store"}});
+      return new Response(null,{status:303,headers:{Location:(cutover ? recoveryUrl : base+"/")+"#/chat","Set-Cookie":setCookie(h),"Cache-Control":"no-store"}});
     }
 
     // submit a key from the lock screen
@@ -107,19 +119,19 @@ export default {
       try { key = String((await request.formData()).get("key") || ""); } catch (e) {}
       const h = await sha256(key.trim().toUpperCase());
       if (key.trim() && hashes.includes(h)) {
-        return new Response(null, { status: 303, headers: { Location: base + "/", "Set-Cookie": setCookie(h), "Cache-Control": "no-store" } });
+        return new Response(null, { status: 303, headers: { Location: transfer ? recoveryUrl : base + "/", "Set-Cookie": setCookie(h), "Cache-Control": "no-store" } });
       }
-      return gate(base + "/__unlock", true);
+      return gate(base + "/__unlock"+(transfer ? "?legacy=1" : ""), true);
     }
     // invite link: ?key=XXXX sets the cookie and drops the key from the address
     const qk = url.searchParams.get("key");
     if (qk) {
       const h = await sha256(qk.trim().toUpperCase());
       url.searchParams.delete("key");
-      const rest = url.searchParams.toString();
-      const to = url.pathname + (rest ? "?" + rest : "");
+      if (cutover && path === "/") url.searchParams.set("legacy","1");
+      const to = url.pathname + (url.search || "");
       if (hashes.includes(h)) return new Response(null, { status: 303, headers: { Location: to, "Set-Cookie": setCookie(h), "Cache-Control": "no-store" } });
-      return gate(base + "/__unlock", true);
+      return gate(base + "/__unlock"+(transfer ? "?legacy=1" : ""), true);
     }
     // Safari can fetch the install manifest and these three branded PNGs without cookies.
     if ((request.method === "GET" || request.method === "HEAD") &&
@@ -129,7 +141,7 @@ export default {
     // Marketing assets are public; all app pages and app scripts need a key.
     const c = cookieOf(request);
     if (!path.startsWith("/promo/") && (!c || !hashes.includes(c))) {
-      return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
+      return gate(base + "/__unlock"+(transfer ? "?legacy=1" : ""), false, path === "/" ? 200 : 401);
     }
     if (path.startsWith("/__share/")) {
       const profile=await profileId(c), route=path.slice(8);
@@ -196,7 +208,7 @@ export default {
     if (activeProfile && res.ok && (path === "/" || path === "/index.html") &&
         out.headers.get("Content-Type")?.includes("text/html")) {
       return new HTMLRewriter().on("head", {
-        element(head) { head.prepend(`<meta name="arc-tracker-profile" content="${activeProfile}">${env.PILOT_ENABLED === "true" && activeProfile === env.PILOT_EXPECTED_PROFILE ? '<meta name="arc-private-sharing" content="enabled">' : ""}${showRecoveryNote ? '<meta name="arc-tracker-recovery-note" content="yes">' : ""}`, {html:true}); }
+        element(head) { head.prepend(`<meta name="arc-tracker-profile" content="${activeProfile}">${env.PILOT_ENABLED === "true" && activeProfile === env.PILOT_EXPECTED_PROFILE ? '<meta name="arc-private-sharing" content="enabled">' : ""}${transfer ? '<meta name="arc-key-transfer" content="enabled">' : ""}${showRecoveryNote ? '<meta name="arc-tracker-recovery-note" content="yes">' : ""}`, {html:true}); }
       }).transform(out);
     }
     return out;
