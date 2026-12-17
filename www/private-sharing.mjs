@@ -173,7 +173,7 @@ export async function openPrivateSharing({root,back,getSource,getSession,base=ne
     const current=await loadSnapshot(),bound=confirmCurrent({opened,current,selection:marked});
     const items=[];
     for(const i of bound){
-     if(i.kind==='checkoff')items.push({day:i.date,mode:i.mode,habit:i.ref,kind:'checkoff',event:''});
+     if(i.kind==='checkoff')items.push({day:i.date,mode:i.mode,habit:i.ref,kind:'checkoff',event:'',label:i.label});
      else if(i.kind==='existing-habit-photo')items.push({day:i.date,mode:i.mode,habit:i.ref,kind:'existing-photo',event:await eventId(i.date,i.ref,i.data)});
      else if(i.kind==='day-photo')items.push({day:i.date,mode:i.mode,habit:'_day',kind:'day-photo',event:await eventId(i.date,'_day',i.data)});
      else throw Error('Choose a saved item.');
