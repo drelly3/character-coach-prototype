@@ -59,11 +59,16 @@ export async function shareApi(req, env, profile, rest){
   const w = guard(s, b.anchor);
   validateItems(b.items, w, env);
   if (initial && env.APPROVED_PHOTO_RETENTION !== 'manual') no(409);
-  const n = now(), list = b.items.map(item => q('INSERT OR IGNORE INTO item_consent SELECT id,?,?,?,?,? FROM share WHERE id=? AND profile=?', item.day, item.habit, item.kind, item.event, n, s.id, profile));
-  const results = await db.batch(initial ? [q("UPDATE share SET state='active', started=?, expires=NULL, photo_policy=? WHERE id=? AND profile=? AND state='pending'", n, env.APPROVED_PHOTO_RETENTION, s.id, profile), ...list] : list);
-  if (initial && results[0].meta.changes !== 1) no();
-  const total = results.slice(initial?1:0).reduce((a,r) => a + r.meta.changes, 0); if (!total) no(409);
-  return json(200, {state:'active', itemsAdded:total});
+  const n=now(), pairs=[];
+  for(const item of b.items){
+   // Store only the name that was part of the sender's review; no complete habit list.
+   if(item.kind==='checkoff')pairs.push(q("INSERT OR IGNORE INTO item_label SELECT id,?,?,? FROM share WHERE id=? AND profile=? AND state='active' AND NOT EXISTS (SELECT 1 FROM item_consent WHERE share_id=? AND day=? AND habit=? AND kind='checkoff')",item.day,item.habit,item.label,s.id,profile,s.id,item.day,item.habit));
+   pairs.push(q("INSERT OR IGNORE INTO item_consent SELECT id,?,?,?,?,? FROM share WHERE id=? AND profile=? AND state='active'",item.day,item.habit,item.kind,item.event,n,s.id,profile));
+  }
+  const results = await db.batch(initial ? [q("UPDATE share SET state='active', started=?, expires=NULL, photo_policy=? WHERE id=? AND profile=? AND state='pending' AND expires>?",n,env.APPROVED_PHOTO_RETENTION,s.id,profile,n),...pairs] : pairs);
+  if(initial && results[0].meta.changes !== 1)no();
+  const total=results.slice(initial?1:0).reduce((a,r)=>a+r.meta.changes,0);if(!total)no(409);
+  return json(200, {state:'active'});
  }
 
  if (rest === '/checkoff' && req.method === 'POST') {
@@ -119,6 +124,7 @@ export async function shareApi(req, env, profile, rest){
   await db.batch([
    q("UPDATE share SET state='revoked', plans=NULL WHERE id=? AND profile=?", s.id, profile),
    q('DELETE FROM item_consent WHERE share_id=?', s.id),
+   q('DELETE FROM item_label WHERE share_id=?',s.id),
    q('DELETE FROM checkoff WHERE share_id=?', s.id),
    q('DELETE FROM photo WHERE share_id=?', s.id),
   ]);

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS item_label(share_id TEXT NOT NULL REFERENCES share(id), day TEXT NOT NULL, habit TEXT NOT NULL, label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 60), PRIMARY KEY(share_id,day,habit));

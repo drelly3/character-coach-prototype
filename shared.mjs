@@ -86,12 +86,13 @@ export function validateItems(items, window, env){
  if (!Array.isArray(items) || items.length < 1 || items.length > 24) no(400);
  const seen = new Set();
  for (const d of items) {
-  if (!exact(d, ['day','mode','habit','kind','event']) || !['today','yesterday'].includes(d.mode) || d.day !== window[d.mode] || (window.collision && d.mode === 'yesterday') || !id(d.habit)) no(400);
+  if (!exact(d, d?.kind==='checkoff'?['day','mode','habit','kind','event','label']:['day','mode','habit','kind','event']) || !['today','yesterday'].includes(d.mode) || d.day !== window[d.mode] || (window.collision && d.mode === 'yesterday') || !id(d.habit)) no(400);
   if (!['checkoff','existing-photo','day-photo'].includes(d.kind)) no(400);
   if (d.kind === 'day-photo' && env.ALLOW_DAY_PHOTO !== 'true') no(400);
   if ((d.kind === 'day-photo') !== (d.habit === '_day')) no(400);
   // Day photos and existing habit photos are consented individually, by their exact event id.
   if ((d.kind === 'existing-photo' || d.kind === 'day-photo') ? !id(d.event) : d.event !== '') no(400);
+  if(d.kind==='checkoff' && (typeof d.label!=='string'||d.label.trim()!==d.label||!d.label.length||d.label.length>60||/[\x00-\x1f\x7f]/.test(d.label)))no(400);
   const union = [d.day, d.habit, d.kind, d.event].join(':'); if (seen.has(union)) no(400); seen.add(union);
  }
 }
