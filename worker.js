@@ -1,4 +1,3 @@
-import { shareApi } from "./tracker-share.mjs";
 // Access key lock for the coach app (named keys supported).
 // Set LOCKED back to true to require keys again; the COACH_KEYS secret and all key handling stay in place.
 // Serves the coach prototype from ./www behind a server-side access key.
@@ -121,10 +120,6 @@ export default {
     const c = cookieOf(request);
     if (!path.startsWith("/promo/") && (!c || !hashes.includes(c))) {
       return gate(base + "/__unlock", false, path === "/" ? 200 : 401);
-    }
-    if (path.startsWith("/__share")) {
-      try { return await shareApi(request, env, await profileId(c), path.slice(8) || "/"); }
-      catch (x) { return Response.json({ error: "Not available" }, { status: typeof x === "number" ? x : 500, headers: { "Cache-Control": "private, no-store" } }); }
     }
     if ((path === "/" || path === "/index.html" || path === "/__profile_session") && c && hashes.includes(c)) activeProfile = await profileId(c);
     if (activeProfile && (path === "/" || path === "/index.html")) showRecoveryNote = await ownerCoachAllowed(env,c);
