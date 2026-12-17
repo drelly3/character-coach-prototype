@@ -274,6 +274,7 @@ function profileStorageKey(key) { return PROFILE_VALID ? `${key}:profile:${PROFI
 const KEY = profileStorageKey(LEGACY_STATE_KEY);
 const PROFILE_SIGNAL = "arc-tracker-active-browser-profile-v1";
 const PROFILE_SESSION_URL = new URL("./__profile_session", document.currentScript?.src || location.href);
+
 let profileCurrent = !PROFILE_REQUIRED || PROFILE_VALID;
 let profileForeground = !PROFILE_REQUIRED;
 function hasLegacyProfile() {
@@ -1263,6 +1264,19 @@ function renderHome({ passive = false } = {}) {
   }));
   wireNotes(document);
 }
+async function openPrivateSharingFlow() {
+  const screen = document.getElementById("screen");
+  if (!screen || !PROFILE_VALID || !profileCurrent || !profileForeground || document.hidden) return;
+  const renderedAnchor = habitDayWindow().anchor;
+  const { openPrivateSharing } = await import("./private-sharing.mjs");
+  await openPrivateSharing({ root: screen, back: () => renderHome(), getSource: () => ({ profile: PROFILE, sourceZone: Intl.DateTimeFormat().resolvedOptions().timeZone, window: habitDayWindow(), renderedAnchor, habits: S.habits, log: S.log, proofs: S.proofs, dayPhotos: S.dayPhotos }), getSession: async () => {
+    if (!profileCurrent || !profileForeground || document.hidden) throw Error("Tracker session unavailable");
+    const r = await fetch(PROFILE_SESSION_URL, { cache: "no-store", credentials: "same-origin" });
+    if (!r.ok) throw Error("Could not verify this tracker copy");
+    const p = await r.json();
+    return { profile: p.profile, sourceZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  }});
+}
 function redrawAfterHabitEdit() {
   if (!screen.querySelector("#arcHabitDay")) return;
   const drafts = reviewDraftIds.map(id => [id, document.getElementById(id)?.value || ""]);
@@ -2128,6 +2142,8 @@ function openNewArc() {
 }
 function saveSetupState(next) { if (!profileCurrent) return; localStorage.setItem(KEY, JSON.stringify(next)); S = next; }
 function mountVideoManager() {
+  const setupSharing = document.getElementById('setupPrivateSharing');
+  if (setupSharing) setupSharing.onclick = () => openPrivateSharingFlow();
   const button = document.getElementById('manageSavedVideos');
   if (!button || !PROFILE_REQUIRED || !PROFILE_VALID) return;
   button.onclick = async () => {
@@ -2432,6 +2448,9 @@ function renderSetup() {
     ${group("newarc", "Start a new arc", "Change your archetype or go back to Week 1", `
       <p>Want a clean slate or a different archetype? Start at Week 1 and keep your coach, habits, goals, notes and reminder settings. Or switch archetypes without losing progress.</p>
       <button type="button" class="btn" id="newArcBtn">Start a new arc</button>`)}
+    ${PROFILE_REQUIRED && PROFILE_VALID && document.querySelector('meta[name="arc-private-sharing"]')?.content === "enabled" ? group("sharing", "Private sharing", "Share selected progress with one verified viewer", `
+      <p>Nothing is shared unless you choose exact dates and items. Videos, files and notes stay private.</p>
+      <button type="button" class="btn ghost" id="setupPrivateSharing">Open private sharing</button>`) : ''}
     ${group("more", "More", "Bring over past progress, erase everything", `
       <h2>Bring over past progress</h2>
       <p>Coming from another habit tracker? Imported days count toward your streak, full clears and rank.</p>
