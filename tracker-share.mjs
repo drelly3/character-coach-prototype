@@ -1,0 +1,114 @@
+// Tracker-side share API, mounted inside the existing tracker worker at /arctracker/__share/*.
+// Auth is the tracker's own access-key cookie: the worker resolves the verified profile and every
+// route requires the share bound to exactly that profile. Same-origin; no tokens in the client.
+import {MAX,CAP,PART,uuid,now,headers,json,no,date,id,opaque,exact,zone,profileId,input,bin,digest,encryptPart,sweep,trackerWindowAt,validateItems} from './shared.mjs';
+
+export async function shareApi(req, env, profile, rest){
+ if (!profileId(profile)) no();
+ const db = env.DB.withSession('first-primary'); const q = (s,...v) => db.prepare(s).bind(...v);
+ const share = async states => {
+  const s = await q(`SELECT * FROM share WHERE profile=? AND state IN(${states}) AND (expires IS NULL OR expires>?)`, profile, now()).first();
+  if (!s) no(); return s;
+ };
+ const windowOf = s => trackerWindowAt(new Date(), s.zone);
+ const guard = (s, anchor) => { const w = windowOf(s); if (typeof anchor !== 'string' || anchor !== w.anchor) no(409); return w; };
+ let m;
+
+ if (rest === '/bind' && req.method === 'POST') {
+  await sweep(env);
+  const b = await input(req);
+  if (!exact(b, ['ref','zone','anchor']) || !/^[-_A-Za-z0-9]{22}$/.test(b.ref) || !zone(b.zone)) no(400);
+  const w = trackerWindowAt(new Date(), b.zone);
+  if (b.anchor !== w.anchor) no(409);
+  const t = now();
+  const bound = await q('UPDATE sender_handoff SET used=1 WHERE ref=? AND expires>? AND used=0 RETURNING share_id, sender', b.ref, t).first();
+  if (!bound) no();
+  const r = await q("UPDATE share SET profile=?, zone=? WHERE id=? AND sender=? AND state='pending' AND expires>? AND profile=''", profile, b.zone, bound.share_id, bound.sender, t).run();
+  if (r.meta.changes !== 1) no(); // already bound to a different profile: fail closed
+  return json(200, {share: bound.share_id, state:'pending'});
+ }
+
+ if (rest === '/state' && req.method === 'GET') {
+  const s = await share("'pending','active'");
+  const w = windowOf(s);
+  const [items, photos] = await db.batch([
+   q('SELECT day,habit,kind,event,added FROM item_consent WHERE share_id=? ORDER BY added LIMIT 100', s.id),
+   q('SELECT id,event,day,habit,length,media_type,ready FROM photo WHERE share_id=? ORDER BY day LIMIT 100', s.id),
+  ]);
+  return json(200, {share:s.id, state:s.state, policy:s.photo_policy, anchor:w.anchor, collision:w.collision, items:items.results, photos:photos.results});
+ }
+
+ if (rest === '/consent' || rest === '/add-items') {
+  if (req.method !== 'POST') no();
+  const initial = rest === '/consent';
+  const s = await share(initial ? "'pending'" : "'active'");
+  const b = await input(req); if (!exact(b, ['anchor','items'])) no(400);
+  const w = guard(s, b.anchor);
+  validateItems(b.items, w, env);
+  if (initial && env.APPROVED_PHOTO_RETENTION !== 'manual') no(409);
+  const n = now(), list = b.items.map(item => q('INSERT OR IGNORE INTO item_consent SELECT id,?,?,?,?,? FROM share WHERE id=? AND profile=?', item.day, item.habit, item.kind, item.event, n, s.id, profile));
+  const results = await db.batch(initial ? [q("UPDATE share SET state='active', started=?, expires=NULL, photo_policy=? WHERE id=? AND profile=? AND state='pending'", n, env.APPROVED_PHOTO_RETENTION, s.id, profile), ...list] : list);
+  if (initial && results[0].meta.changes !== 1) no();
+  const total = results.slice(initial?1:0).reduce((a,r) => a + r.meta.changes, 0); if (!total) no(409);
+  return json(200, {state:'active', itemsAdded:total});
+ }
+
+ if (rest === '/checkoff' && req.method === 'POST') {
+  const s = await share("'active'"); const w = windowOf(s);
+  const b = await input(req);
+  if (!exact(b, ['day','habit','event','checked','revision']) || (b.day !== w.today && b.day !== w.yesterday) || !id(b.habit) || !id(b.event) || typeof b.checked !== 'boolean' || !Number.isSafeInteger(b.revision) || b.revision < 1) no(400);
+  if (!await q("SELECT 1 AS ok FROM item_consent WHERE share_id=? AND day=? AND habit=? AND kind='checkoff'", s.id, b.day, b.habit).first()) no();
+  const r = await q("INSERT INTO checkoff SELECT id,?,?,?,?,? FROM share WHERE id=? AND state='active' ON CONFLICT(share_id,day,habit) DO UPDATE SET event=excluded.event, checked=excluded.checked, revision=excluded.revision WHERE excluded.revision>checkoff.revision", b.event, b.day, b.habit, +b.checked, b.revision, s.id).run();
+  if (r.meta.changes !== 1) no(); return json(200, {saved:true});
+ }
+
+ if (rest === '/photos' && req.method === 'POST') {
+  const s = await share("'active'"); const w = windowOf(s);
+  const b = await input(req);
+  if (!exact(b, ['day','habit','event','taken','mime','length','digests']) || (b.day !== w.today && b.day !== w.yesterday) || !id(b.habit) || !id(b.event) || !Number.isSafeInteger(b.taken) || b.taken > now() || !['image/jpeg','image/png'].includes(b.mime) || !Number.isSafeInteger(b.length) || b.length < 1 || b.length > MAX || !Array.isArray(b.digests) || b.digests.length !== Math.ceil(b.length/PART) || !b.digests.every(d => /^[-_A-Za-z0-9]{43}$/.test(d))) no(400);
+  const permit = await q("SELECT 1 AS ok FROM item_consent WHERE share_id=? AND day=? AND habit=? AND ((kind='existing-photo' AND event=?) OR (kind='new-photo' AND added<=?) OR (kind='day-photo' AND ?=1)) LIMIT 1", s.id, b.day, b.habit, b.event, b.taken, env.ALLOW_DAY_PHOTO === 'true' ? 1 : 0).first();
+  if (!permit) no();
+  if (b.habit === '_day' && (await q("SELECT COUNT(*) AS n FROM photo WHERE share_id=? AND day=? AND habit='_day'", s.id, b.day).first()).n >= 6) no(409);
+  const rid = uuid(), n = now();
+  const r = await q("INSERT OR IGNORE INTO photo(id,share_id,event,day,habit,length,media_type,expected,expires) SELECT ?,id,?,?,?,?,?,?,? FROM share WHERE id=? AND state='active' AND (SELECT COALESCE(SUM(length),0) FROM photo WHERE share_id=? AND (expires IS NULL OR expires>?))+?<=?", rid, b.event, b.day, b.habit, b.length, b.mime, JSON.stringify(b.digests), n+600, s.id, s.id, n, b.length, CAP).run();
+  if (r.meta.changes !== 1) no(409); return json(201, {photo:rid});
+ }
+
+ if ((m = rest.match(/^\/photos\/([^/]+)(?:\/(\d|publish))?$/))) {
+  const [, pid, part] = m; if (!opaque(pid)) no();
+  const s = await share("'active'");
+  if (req.method === 'DELETE' && !part) {
+   const r = await q("DELETE FROM photo WHERE id=? AND share_id=? AND EXISTS(SELECT 1 FROM share WHERE id=? AND state='active')", pid, s.id, s.id).run();
+   if (!r.meta.changes) no(); return json(200, {removed:true});
+  }
+  if (req.method === 'PUT' && /^\d$/.test(part||'')) {
+   const p = await q('SELECT * FROM photo WHERE id=? AND share_id=? AND ready=0 AND expires>?', pid, s.id, now()).first(), i = Number(part);
+   if (!p || i*PART >= p.length) no();
+   const bytes = await bin(req, PART), expected = Math.min(PART, p.length - i*PART);
+   const sha = await digest(bytes); if (bytes.length !== expected || sha !== JSON.parse(p.expected)[i]) no(422);
+   const {nonce, ciphertext} = await encryptPart(env, p, i, bytes);
+   const r = await q("INSERT OR IGNORE INTO part SELECT p.id,?,?,?,? FROM photo p JOIN share s ON p.share_id=s.id WHERE p.id=? AND p.ready=0 AND p.expires>? AND s.state='active'", i, nonce, ciphertext, sha, pid, now()).run();
+   if (r.meta.changes !== 1 && !await q("SELECT 1 AS ok FROM part t JOIN photo p ON p.id=t.photo_id JOIN share s ON s.id=p.share_id WHERE t.photo_id=? AND t.ix=? AND t.digest=? AND p.ready=0 AND p.expires>? AND s.state='active'", pid, i, sha, now()).first()) no();
+   return new Response(null, {status:204, headers});
+  }
+  if (req.method === 'POST' && part === 'publish') {
+   const n = now();
+   const r = await q("UPDATE photo SET ready=1, expires=NULL WHERE id=? AND share_id=? AND ready=0 AND expires>? AND EXISTS(SELECT 1 FROM share WHERE id=? AND state='active') AND (SELECT COUNT(*) FROM part WHERE photo_id=?)=CAST((length+?-1)/? AS INTEGER)", pid, s.id, n, s.id, pid, PART, PART).run();
+   if (r.meta.changes !== 1) no(409); return json(200, {published:true});
+  }
+  no();
+ }
+
+ if (rest === '/revoke' && req.method === 'POST') {
+  const s = await share("'active'");
+  await db.batch([
+   q("UPDATE share SET state='revoked', plans=NULL WHERE id=? AND profile=?", s.id, profile),
+   q('DELETE FROM item_consent WHERE share_id=?', s.id),
+   q('DELETE FROM checkoff WHERE share_id=?', s.id),
+   q('DELETE FROM photo WHERE share_id=?', s.id),
+  ]);
+  return json(200, {revoked:true});
+ }
+
+ no();
+}
