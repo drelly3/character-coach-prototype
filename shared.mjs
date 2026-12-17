@@ -75,7 +75,7 @@ export function trackerWindowAt(at, sourceZone){
  let parts;
  try { parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:sourceZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(p=>[p.type,p.value])); }
  catch { no(400); }
- const local = parts.year+'-'+parts.month+'-'+parts.day, today = at.toISOString().slice(0,10);
+ const local = parts.year+'-'+parts.month+'-'+parts.day, today = local;
  const yesterday = new Date(Date.parse(local+'T00:00:00Z')-864e5).toISOString().slice(0,10);
  return {today, yesterday, anchor: today+'/'+local, collision: today===yesterday};
 }
